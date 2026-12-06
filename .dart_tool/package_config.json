@@ -147,7 +147,7 @@
     },
     {
       "name": "flutter",
-      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/LifeFlow/flutter/packages/flutter",
+      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/.lifeflow-tools/flutter/packages/flutter",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
@@ -159,13 +159,13 @@
     },
     {
       "name": "flutter_test",
-      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/LifeFlow/flutter/packages/flutter_test",
+      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/.lifeflow-tools/flutter/packages/flutter_test",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
     {
       "name": "flutter_web_plugins",
-      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/LifeFlow/flutter/packages/flutter_web_plugins",
+      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/.lifeflow-tools/flutter/packages/flutter_web_plugins",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
@@ -393,7 +393,7 @@
     },
     {
       "name": "sky_engine",
-      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/LifeFlow/flutter/bin/cache/pkg/sky_engine",
+      "rootUri": "file:///D:/Mobile%20Application%20Course%20Work-2/.lifeflow-tools/flutter/bin/cache/pkg/sky_engine",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
@@ -532,7 +532,7 @@
   ],
   "generator": "pub",
   "generatorVersion": "3.14.2",
-  "flutterRoot": "file:///D:/Mobile%20Application%20Course%20Work-2/LifeFlow/flutter",
+  "flutterRoot": "file:///D:/Mobile%20Application%20Course%20Work-2/.lifeflow-tools/flutter",
   "flutterVersion": "3.50.2",
   "pubCache": "file:///C:/Users/ASUS/AppData/Local/Pub/Cache"
 }
