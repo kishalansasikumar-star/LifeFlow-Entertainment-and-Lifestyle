@@ -1,1 +1,1 @@
-{"firestore":{"rules":"firestore.rules"}}
+{"firestore":{"rules":"firestore.rules"},"flutter":{"platforms":{"android":{"default":{"projectId":"lifeflow-abaa4","appId":"1:262433106732:android:9b74c9f6b93d48eea15a89","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"lifeflow-abaa4","configurations":{"android":"1:262433106732:android:9b74c9f6b93d48eea15a89"}}}}}}
