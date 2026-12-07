@@ -12,14 +12,12 @@ class DashboardScreen extends StatelessWidget {
     super.key,
     required this.openTab,
     required this.openEntertainment,
-    required this.onBack,
     required this.openGoals,
     required this.openCalendar,
     required this.openSync,
   });
   final ValueChanged<int> openTab;
   final VoidCallback openEntertainment;
-  final VoidCallback onBack;
   final VoidCallback openGoals;
   final VoidCallback openCalendar;
   final VoidCallback openSync;
@@ -66,7 +64,6 @@ class DashboardScreen extends StatelessWidget {
                 ? greeting
                 : '$greeting, ${model.displayName}',
             dateLabel(today),
-            onBack: onBack,
             trailing: IconButton(
               tooltip: 'Connection and sync',
               onPressed: openSync,

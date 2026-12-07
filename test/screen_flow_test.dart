@@ -528,25 +528,11 @@ void main() {
     expect(cardBounds.right, closeTo(buttonBounds.right, 0.01));
   });
 
-  testWidgets('Each header arrow follows its back route', (tester) async {
+  testWidgets('Home has no back arrow and other screens return Home', (tester) async {
     await _openShell(tester, _TestViewModel()..fixtures.clear());
     final home = find.byKey(const PageStorageKey('dashboard'));
     final back = find.widgetWithIcon(IconButton, Icons.arrow_back);
-    expect(back, findsOneWidget);
-
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final calls = <MethodCall>[];
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      calls.add(call);
-      return null;
-    });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
-    await tester.tap(back);
-    await tester.pumpAndSettle();
-    expect(calls.any((call) => call.method == 'SystemNavigator.pop'), isTrue);
+    expect(back, findsNothing);
 
     for (final tab in ['Daily Planner', 'Entertainment', 'Habit', 'Expenses']) {
       await tester.tap(

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../utils/app_colors.dart';
@@ -32,11 +31,6 @@ class _LifeFlowShellState extends State<LifeFlowShell> {
   });
 
   void goHome() => select(0);
-
-  Future<void> backFromDashboard() async {
-    final popped = await Navigator.of(context).maybePop();
-    if (!popped && mounted) await SystemNavigator.pop();
-  }
 
   Future<void> openHomeShortcut({required bool goals}) async {
     final model = Provider.of<PlannerViewModel>(context, listen: false);
@@ -85,7 +79,6 @@ class _LifeFlowShellState extends State<LifeFlowShell> {
           DashboardScreen(
             openTab: select,
             openEntertainment: openAllEntertainment,
-            onBack: backFromDashboard,
             openGoals: () => openHomeShortcut(goals: true),
             openCalendar: () => openHomeShortcut(goals: false),
             openSync: openSync,
