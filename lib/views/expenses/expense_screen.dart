@@ -68,12 +68,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     if (next == null) return;
     if (next == _SpendingPeriod.custom) {
       final today = DateUtils.dateOnly(DateTime.now());
-      final range = await showDateRangePicker(
+      final range = await showDialog<DateTimeRange>(
         context: context,
-        firstDate: DateTime(1900),
-        lastDate: DateTime(2200, 12, 31),
-        initialDateRange:
-            customRange ?? DateTimeRange(start: today, end: today),
+        builder: (_) => _CustomRangeDialog(
+          customRange ?? DateTimeRange(start: today, end: today),
+        ),
       );
       if (!mounted || range == null) return;
       setState(() {
@@ -227,7 +226,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
 
   Widget _spendingChart(double total, List<double> amounts) => LayoutBuilder(
     builder: (context, constraints) {
-      final diameter = constraints.constrainWidth(148);
+      final diameter = constraints.loosen().constrainWidth(180);
       final ringWidth = diameter * .17;
       return Center(
         child: SizedBox.square(
@@ -331,6 +330,95 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         ),
       ],
     ),
+  );
+}
+
+class _CustomRangeDialog extends StatefulWidget {
+  const _CustomRangeDialog(this.initial);
+  final DateTimeRange initial;
+
+  @override
+  State<_CustomRangeDialog> createState() => _CustomRangeDialogState();
+}
+
+class _CustomRangeDialogState extends State<_CustomRangeDialog> {
+  final formKey = GlobalKey<FormState>();
+  final format = DateFormat('dd/MM/yyyy');
+  late String start = format.format(widget.initial.start);
+  late String end = format.format(widget.initial.end);
+
+  DateTime? _parse(String value) {
+    final input = value.trim();
+    final date = format.tryParseStrict(input);
+    if (date == null ||
+        format.format(date) != input ||
+        date.year < 1900 ||
+        date.year > 2200) {
+      return null;
+    }
+    return date;
+  }
+
+  String? _validateDate(String value) =>
+      _parse(value) == null ? 'Enter a valid date (DD/MM/YYYY).' : null;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Custom Date Range'),
+    scrollable: true,
+    content: Form(
+      key: formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            initialValue: start,
+            keyboardType: TextInputType.datetime,
+            decoration: const InputDecoration(
+              labelText: 'Start Date',
+              hintText: 'DD/MM/YYYY',
+            ),
+            onChanged: (value) => start = value,
+            validator: (_) => _validateDate(start),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            initialValue: end,
+            keyboardType: TextInputType.datetime,
+            decoration: const InputDecoration(
+              labelText: 'End Date',
+              hintText: 'DD/MM/YYYY',
+            ),
+            onChanged: (value) => end = value,
+            validator: (_) {
+              final error = _validateDate(end);
+              if (error != null) return error;
+              final startDate = _parse(start);
+              if (startDate != null && _parse(end)!.isBefore(startDate)) {
+                return 'End date must be on or after the start date.';
+              }
+              return null;
+            },
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: () {
+          if (!formKey.currentState!.validate()) return;
+          Navigator.pop(
+            context,
+            DateTimeRange(start: _parse(start)!, end: _parse(end)!),
+          );
+        },
+        child: const Text('Save'),
+      ),
+    ],
   );
 }
 

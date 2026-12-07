@@ -625,7 +625,22 @@ void main() {
     await select('Last Month', 'All Time');
     checkPeriod('Rs 140.00', '3 records');
     await select('All Time', 'Custom Range');
-    expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    final dates = find.byType(TextFormField);
+    final format = DateFormat('dd/MM/yyyy');
+    await tester.enterText(dates.first, '31/02/2026');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a valid date (DD/MM/YYYY).'), findsOneWidget);
+    await tester.enterText(dates.first, format.format(dayAfter(now, 1)));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('End date must be on or after the start date.'),
+      findsOneWidget,
+    );
+    await tester.enterText(dates.first, format.format(now));
+    await tester.enterText(dates.last, format.format(now));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Custom Range'), findsOneWidget);
@@ -643,6 +658,7 @@ void main() {
     List<PieChartSectionData> segments() =>
         tester.widget<PieChart>(find.byType(PieChart)).data.sections;
 
+    expect(tester.getSize(find.byType(PieChart)), const Size(180, 180));
     expect(segments().single.color, line);
     expect(find.text('Rs 0.00'), findsWidgets);
 
