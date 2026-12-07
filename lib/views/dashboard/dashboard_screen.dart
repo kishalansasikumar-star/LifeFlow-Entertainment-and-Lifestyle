@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../viewmodels/activity_viewmodel.dart';
+import '../calendar/calendar_screen.dart';
 import '../daily_planner/daily_planner_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -31,7 +32,18 @@ class DashboardScreen extends StatelessWidget {
         .firstOrNull;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('LifeFlow')),
+      appBar: AppBar(
+        title: const Text('LifeFlow'),
+        actions: [
+          IconButton(
+            tooltip: 'Open calendar',
+            icon: const Icon(Icons.calendar_month),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const CalendarScreen()),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

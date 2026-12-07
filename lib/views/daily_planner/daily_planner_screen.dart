@@ -69,7 +69,7 @@ class DailyPlannerScreen extends StatelessWidget {
 
   Future<void> _edit(BuildContext context, [Activity? activity]) {
     return Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => _ActivityForm(activity: activity)),
+      MaterialPageRoute(builder: (_) => ActivityForm(activity: activity)),
     );
   }
 
@@ -107,16 +107,17 @@ class DailyPlannerScreen extends StatelessWidget {
   }
 }
 
-class _ActivityForm extends StatefulWidget {
-  const _ActivityForm({this.activity});
+class ActivityForm extends StatefulWidget {
+  const ActivityForm({super.key, this.activity, this.date});
 
   final Activity? activity;
+  final DateTime? date;
 
   @override
-  State<_ActivityForm> createState() => _ActivityFormState();
+  State<ActivityForm> createState() => _ActivityFormState();
 }
 
-class _ActivityFormState extends State<_ActivityForm> {
+class _ActivityFormState extends State<ActivityForm> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _title;
   late final TextEditingController _description;
@@ -132,7 +133,7 @@ class _ActivityFormState extends State<_ActivityForm> {
     final activity = widget.activity;
     _title = TextEditingController(text: activity?.title);
     _description = TextEditingController(text: activity?.description);
-    _date = activity?.start ?? DateTime.now();
+    _date = activity?.start ?? widget.date ?? DateTime.now();
     _start = activity == null
         ? const TimeOfDay(hour: 9, minute: 0)
         : TimeOfDay.fromDateTime(activity.start);
