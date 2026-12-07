@@ -25,8 +25,8 @@ class FirebaseAuthService {
 
   Future<String> token(User user, {bool refresh = false}) async {
     final token = await user.getIdToken(refresh);
-    if (token == null)
-      throw StateError('Firebase sign-in token is unavailable.');
+    if (token == null) { throw StateError('Firebase sign-in token is unavailable.'); }
     return token;
   }
 }
+

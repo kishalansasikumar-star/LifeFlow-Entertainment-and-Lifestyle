@@ -26,7 +26,7 @@ class FirestoreApiService {
         'users',
         user.uid,
         collection,
-        if (id != null) id,
+        ?id,
       ],
     );
   }
@@ -104,7 +104,7 @@ class FirestoreApiService {
       final uri = _uri(user, collection).replace(
         queryParameters: {
           'pageSize': '100',
-          if (pageToken != null) 'pageToken': pageToken,
+          'pageToken': ?pageToken,
         },
       );
       final response = await _send(user, 'GET', uri);
@@ -161,3 +161,4 @@ class FirestoreApiService {
     );
   }
 }
+
