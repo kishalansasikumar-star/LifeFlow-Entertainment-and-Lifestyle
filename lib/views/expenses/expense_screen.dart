@@ -143,7 +143,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                 const SizedBox(height: 12),
                 for (var index = 0; index < byCategory.length; index++)
                   if (byCategory[index] > 0)
-                    _category(index, byCategory[index], total),
+                    _category(index, byCategory[index]),
                 const SizedBox(height: 16),
                 SectionHeading('Expense records', '${expenses.length} records'),
                 if (expenses.isEmpty)
@@ -252,11 +252,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                       else
                         for (var index = 0; index < amounts.length; index++)
                           if (amounts[index] > 0)
-                            PieChartSectionData(
-                              value: amounts[index],
-                              color: colors[index],
-                              radius: ringWidth,
-                              showTitle: false,
+                            _spendingSegment(
+                              index,
+                              amounts[index],
+                              total,
+                              ringWidth,
                             ),
                     ],
                   ),
@@ -292,7 +292,30 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     },
   );
 
-  Widget _category(int index, double amount, double total) => Padding(
+  PieChartSectionData _spendingSegment(
+    int index,
+    double amount,
+    double total,
+    double ringWidth,
+  ) {
+    final color = colors[index];
+    final share = fraction(amount, total);
+    return PieChartSectionData(
+      value: amount,
+      color: color,
+      radius: ringWidth,
+      showTitle: true,
+      title: share < .005 ? '<1%' : percent(amount, total),
+      titleStyle: TextStyle(
+        fontFamily: 'Inter',
+        color: color.computeLuminance() > .179 ? ink : Colors.white,
+        fontSize: share < .08 ? 8 : 11,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+
+  Widget _category(int index, double amount) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Row(
       children: [
@@ -317,15 +340,6 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             money(amount),
             textAlign: TextAlign.end,
             style: const TextStyle(color: navy, fontWeight: FontWeight.w600),
-          ),
-        ),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 38,
-          child: Text(
-            percent(amount, total),
-            textAlign: TextAlign.end,
-            style: const TextStyle(color: muted, fontSize: 12),
           ),
         ),
       ],

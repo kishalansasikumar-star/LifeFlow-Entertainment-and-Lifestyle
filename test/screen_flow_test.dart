@@ -727,12 +727,14 @@ void main() {
     expect(segments().map((section) => section.value), [60, 40]);
     expect(segments().first.color, isNot(segments().last.color));
     expect(find.text('Rs 100.00'), findsOneWidget);
-    expect(find.text('60%'), findsOneWidget);
-    expect(find.text('40%'), findsOneWidget);
+    expect(segments().map((section) => section.title), ['60%', '40%']);
+    expect(segments().every((section) => section.showTitle), isTrue);
+    expect(find.text('60%'), findsNothing);
+    expect(find.text('40%'), findsNothing);
 
     await saveExpense('food', 'Food', 40);
     expect(segments().map((section) => section.value), [40, 40]);
-    expect(find.text('50%'), findsNWidgets(2));
+    expect(segments().map((section) => section.title), ['50%', '50%']);
 
     final food = model
         .records(RecordType.expense)
@@ -740,7 +742,7 @@ void main() {
     await model.delete(food);
     await tester.pumpAndSettle();
     expect(segments().single.value, 40);
-    expect(find.text('100%'), findsOneWidget);
+    expect(segments().single.title, '100%');
   });
 
   testWidgets(
