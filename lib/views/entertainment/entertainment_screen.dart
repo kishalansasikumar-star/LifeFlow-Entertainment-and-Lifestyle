@@ -34,25 +34,25 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
   Widget build(BuildContext context) => Consumer<PlannerViewModel>(
     builder: (context, model, _) {
       final query = searchQuery.trim().toLowerCase();
-      final records =
-          model
-              .records(RecordType.entertainment)
-              .where(
-                (item) =>
-                    (category == null || item.text('category') == category) &&
-                    item.title.toLowerCase().contains(query),
-              )
-              .toList()
-            ..sort(
-              (a, b) => '${a.date}${a.text('start')}'.compareTo(
-                '${b.date}${b.text('start')}',
-              ),
-            );
-      final upcoming = records.where((item) => !item.completed).toList();
-      final completed = records
-          .where((item) => item.completed)
-          .toList()
-          .reversed;
+      final allPlans = model.records(RecordType.entertainment);
+      final completedCount = allPlans.where((plan) => plan.completed).length;
+      final currentMinute = DateTime.now().toIso8601String().substring(0, 16);
+      final records = allPlans.where((plan) {
+        final planCategory = plan.text('category');
+        return (category == null || planCategory == category) &&
+            (plan.title.toLowerCase().contains(query) ||
+                planCategory.toLowerCase().contains(query));
+      }).toList()..sort((a, b) => _scheduleKey(a).compareTo(_scheduleKey(b)));
+      final incomplete = records.where((plan) => !plan.completed).toList();
+      bool isOverdue(PlannerRecord plan) =>
+          _scheduleKey(plan).compareTo(currentMinute) < 0;
+      final upcoming = [
+        ...incomplete.where((plan) => !isOverdue(plan)),
+        ...incomplete.reversed.where(isOverdue),
+      ];
+      final completed = records.reversed
+          .where((plan) => plan.completed)
+          .toList();
       void add() => openRecordForm(context, RecordType.entertainment);
       return Column(
         children: [
@@ -87,113 +87,67 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                _EntertainmentOverview(allPlans.length, completedCount),
+                const SizedBox(height: 12),
+                const Text(
+                  'Categories',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 7),
                 Row(
                   children: [
-                    for (
-                      var index = 0;
-                      index < entertainmentCategories.length;
-                      index++
-                    )
+                    Expanded(
+                      child: _CategoryButton(
+                        'All',
+                        Icons.dashboard_outlined,
+                        category == null,
+                        () => setState(() => category = null),
+                      ),
+                    ),
+                    for (final (index, label)
+                        in entertainmentCategories.indexed) ...[
+                      const SizedBox(width: 4),
                       Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(right: index == 3 ? 0 : 7),
-                          child: InkWell(
-                            onTap: () => setState(
-                              () => category =
-                                  category == entertainmentCategories[index]
-                                  ? null
-                                  : entertainmentCategories[index],
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Ink(
-                              height: 64,
-                              decoration: BoxDecoration(
-                                color:
-                                    category == entertainmentCategories[index]
-                                    ? tinted
-                                    : const Color(0xFFF5F5F5),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(entertainmentIcons[index], color: blue),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    entertainmentCategories[index],
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                        child: _CategoryButton(
+                          label,
+                          entertainmentIcons[index],
+                          category == label,
+                          () => setState(() => category = label),
                         ),
                       ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 17),
-                SectionHeading('Upcoming', '${upcoming.length} plans'),
+                const SizedBox(height: 14),
+                SectionHeading('Upcoming', _planCount(upcoming.length)),
                 if (upcoming.isEmpty)
                   EmptyStateText(
                     query.isEmpty
                         ? 'No upcoming plans.'
                         : 'No matching upcoming plans.',
                   ),
-                for (var index = 0; index < upcoming.length; index++) ...[
-                  _PlanCard(upcoming[index], index == 0),
-                  const SizedBox(height: 14),
+                for (final plan in upcoming) ...[
+                  _PlanCard(
+                    plan,
+                    overdue: isOverdue(plan),
+                    key: ValueKey(plan.id),
+                  ),
+                  const SizedBox(height: 10),
                 ],
                 const SizedBox(height: 7),
-                SectionHeading('Completed', '${completed.length} plans'),
+                SectionHeading('Completed', _planCount(completed.length)),
                 if (completed.isEmpty)
                   EmptyStateText(
                     query.isEmpty
                         ? 'No completed plans yet.'
                         : 'No matching completed plans.',
                   ),
-                for (final record in completed) ...[
-                  FlowCard(
-                    onTap: () => openRecordForm(
-                      context,
-                      RecordType.entertainment,
-                      record: record,
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.check_circle_outline, color: blue),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              flowTitle(record.title),
-                              smallText(
-                                '${shortDate(record)} · ${record.text('category')}',
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Delete plan',
-                          color: danger,
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => confirmRecordDelete(context, record),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                for (final plan in completed) ...[
+                  _PlanCard(plan, key: ValueKey(plan.id)),
+                  const SizedBox(height: 10),
                 ],
-                const SizedBox(height: 14),
+                const SizedBox(height: 8),
                 FlowButton('Add entertainment plan', add),
-                const SizedBox(height: 6),
-                TextButton(
-                  onPressed: () => setState(() => category = null),
-                  child: const Text('Show all categories'),
-                ),
               ],
             ),
           ),
@@ -203,47 +157,264 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
   );
 }
 
-class _PlanCard extends StatelessWidget {
-  const _PlanCard(this.record, this.highlight);
-  final PlannerRecord record;
-  final bool highlight;
+String _scheduleKey(PlannerRecord plan) => '${plan.date}T${plan.text('start')}';
+String _planCount(int count) => count == 1 ? '1 plan' : '$count plans';
+
+class _EntertainmentOverview extends StatelessWidget {
+  const _EntertainmentOverview(this.total, this.completed);
+  final int total;
+  final int completed;
 
   @override
   Widget build(BuildContext context) => FlowCard(
-    color: highlight ? tinted : Colors.white,
+    gradient: flowGradient,
+    padding: const EdgeInsets.all(12),
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(recordIcon(record), color: blue, size: 27),
-            const SizedBox(width: 9),
-            Expanded(child: flowTitle(record.title)),
-          ],
-        ),
-        const SizedBox(height: 12),
-        const StatusBadge('Upcoming'),
-        const SizedBox(height: 10),
-        Text(
-          '${shortDate(record)} · ${timeRange(record)}',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-        ),
-        if (record.text('notes').isNotEmpty) ...[
-          const SizedBox(height: 10),
-          smallText(record.text('notes')),
-        ],
-        Row(
+        const Row(
           children: [
             Expanded(
               child: Text(
-                record.text('category'),
-                style: const TextStyle(color: navy, fontSize: 12),
+                'Entertainment Overview',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-            RecordActions(record, 'plan'),
+            Icon(Icons.movie_creation_outlined, color: lavender, size: 17),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Row(
+          children: [
+            Expanded(child: _count('Total plans', total)),
+            const SizedBox(width: 6),
+            Expanded(child: _count('Upcoming', total - completed)),
+            const SizedBox(width: 6),
+            Expanded(child: _count('Completed', completed)),
           ],
         ),
       ],
     ),
   );
+
+  Widget _count(String label, int value) => Container(
+    height: 52,
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          '$value',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        SizedBox(
+          height: 15,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: const TextStyle(color: lavender, fontSize: 11),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _CategoryButton extends StatelessWidget {
+  const _CategoryButton(this.label, this.icon, this.selected, this.onTap);
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    child: Material(
+      color: selected ? navy : const Color(0xFFF5F5FA),
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 54,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 18, color: selected ? lavender : navy),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 15,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: selected ? Colors.white : muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _PlanCard extends StatefulWidget {
+  const _PlanCard(this.plan, {super.key, this.overdue = false});
+  final PlannerRecord plan;
+  final bool overdue;
+
+  @override
+  State<_PlanCard> createState() => _PlanCardState();
+}
+
+class _PlanCardState extends State<_PlanCard> {
+  bool saving = false;
+
+  Future<void> _toggle() async {
+    final plan = widget.plan;
+    final model = context.read<PlannerViewModel>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => saving = true);
+    try {
+      await model.save(RecordType.entertainment, {
+        ...plan.toJson(),
+        'status': plan.completed ? 'Upcoming' : 'Completed',
+      }, id: plan.id);
+      if (!model.online && messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Saved on this device. Sync pending.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        showFeedback(context, 'Could not update the plan.', error: true);
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = widget.plan;
+    const achieved = Color(0xFF087D44);
+    return FlowCard(
+      onTap: plan.completed
+          ? () =>
+                openRecordForm(context, RecordType.entertainment, record: plan)
+          : null,
+      padding: const EdgeInsets.fromLTRB(12, 6, 8, 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: lavender,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(recordIcon(plan), color: navy, size: 18),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        plan.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        [
+                          plan.text('category'),
+                          shortDate(plan),
+                          timeRange(plan),
+                        ].where((part) => part.isNotEmpty).join(' · '),
+                        style: const TextStyle(color: muted, fontSize: 12),
+                      ),
+                      if (plan.text('notes').isNotEmpty)
+                        Text(
+                          plan.text('notes'),
+                          style: const TextStyle(color: muted, fontSize: 12),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox.square(
+                dimension: 48,
+                child: IconButton(
+                  tooltip: plan.completed
+                      ? 'Mark plan incomplete'
+                      : 'Complete plan',
+                  onPressed: saving ? null : _toggle,
+                  icon: Icon(
+                    plan.completed
+                        ? Icons.check_circle_outline
+                        : Icons.radio_button_unchecked,
+                    color: plan.completed ? achieved : muted,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: widget.overdue
+                      ? const Text(
+                          'Overdue',
+                          style: TextStyle(
+                            color: danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        )
+                      : StatusBadge(plan.completed ? 'Completed' : 'Upcoming'),
+                ),
+              ),
+              RecordActions(plan, 'plan'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

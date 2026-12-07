@@ -18,6 +18,131 @@ import 'package:lifeflow/widgets/custom/flow_navigation.dart';
 import 'package:provider/provider.dart';
 
 void main() {
+  testWidgets(
+    'Entertainment plans can be added, edited and deleted from the updated screen',
+    (tester) async {
+      final model = _TestViewModel()..fixtures.clear();
+      await _openShell(tester, model);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FlowNavigation),
+          matching: find.text('Entertainment'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'New show');
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('New show'), findsOneWidget);
+      final id = model.records(RecordType.entertainment).single.id;
+
+      final edit = find.byTooltip('Edit plan');
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Edited show');
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edited show'), findsOneWidget);
+      expect(model.records(RecordType.entertainment).single.id, id);
+
+      final delete = find.byTooltip('Delete plan');
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(model.records(RecordType.entertainment), isEmpty);
+      expect(find.text('No upcoming plans.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Entertainment completion updates Dashboard and shared Calendar records',
+    (tester) async {
+      final model = _TestViewModel();
+      final plan = model.records(RecordType.entertainment).single;
+      final day = dayAfter(DateTime.now(), 1);
+      await model.save(RecordType.entertainment, {
+        ...plan.toJson(),
+        'date': dateKey(day),
+      }, id: plan.id);
+      await _openShell(tester, model);
+      tester.view.physicalSize = const Size(320, 740);
+      await tester.pumpAndSettle();
+
+      final dashboard = find.byKey(const PageStorageKey('dashboard'));
+      final nav = find.byType(FlowNavigation);
+      await tester.tap(
+        find.descendant(of: nav, matching: find.text('Entertainment')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), ' GAMING ');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching upcoming plans.'), findsOneWidget);
+      await tester.tap(find.text('Gaming'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      await tester.drag(dashboard, const Offset(0, -540));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('See all'));
+      await tester.tap(find.text('See all'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(find.text('Movie night'), findsOneWidget);
+
+      final complete = find.byTooltip('Complete plan');
+      await tester.ensureVisible(complete);
+      await tester.tap(complete);
+      await tester.pumpAndSettle();
+      expect(model.records(RecordType.entertainment).single.completed, isTrue);
+      final reopen = find.byTooltip('Mark plan incomplete');
+      await tester.ensureVisible(reopen);
+      expect(reopen, findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('No upcoming entertainment plans.'), findsOneWidget);
+
+      await tester.drag(dashboard, const Offset(0, -550));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Calendar').last);
+      await tester.tap(find.text('Calendar').last);
+      await tester.pumpAndSettle();
+      if (day.month != DateTime.now().month) {
+        await tester.tap(find.byTooltip('Next month'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics && widget.properties.label == dateLabel(day),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Movie night'), findsOneWidget);
+      expect(model.records(RecordType.entertainment).single.id, plan.id);
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('See all'));
+      await tester.tap(find.text('See all'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(reopen);
+      await tester.tap(reopen);
+      await tester.pumpAndSettle();
+      expect(model.records(RecordType.entertainment).single.completed, isFalse);
+    },
+  );
+
   testWidgets('Goal progress validates, completes and reopens the same goal', (
     tester,
   ) async {
@@ -199,6 +324,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       final search = find.byType(TextField);
+      await tester.enterText(search, ' MOVIES ');
+      await tester.pumpAndSettle();
+      expect(find.text('Movie night'), findsOneWidget);
+      expect(find.text('Game night'), findsNothing);
       await tester.enterText(search, ' NIGHT ');
       await tester.pumpAndSettle();
       expect(find.text('Movie night'), findsOneWidget);
@@ -755,7 +884,7 @@ void main() {
     await _capture(tester, '01-dashboard');
     for (final entry in [
       ('Daily Planner', 'Daily planner', '02-planner'),
-      ('Entertainment', 'Completed', '04-entertainment'),
+      ('Entertainment', 'Entertainment Overview', '04-entertainment'),
       ('Habit', 'Habit tracker', '03-habits'),
       ('Expenses', 'Lifestyle expenses', '05-expenses'),
     ]) {
