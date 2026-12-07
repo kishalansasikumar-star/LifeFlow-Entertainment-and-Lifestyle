@@ -132,7 +132,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 const SizedBox(height: 15),
                 SectionHeading(
                   '${isToday ? 'Today, ' : ''}${DateFormat('d MMMM').format(selected)}',
-                  'Daily agenda',
+                  "Today's Plan",
                 ),
                 if (agenda.isEmpty)
                   const EmptyStateText('Nothing is planned for this date.'),

@@ -933,7 +933,7 @@ void main() {
     await tester.ensureVisible(find.text('Calendar'));
     await tester.tap(find.text('Calendar'));
     await tester.pumpAndSettle();
-    expect(find.text('Daily agenda'), findsOneWidget);
+    expect(find.text("Today's Plan"), findsOneWidget);
     await tester.ensureVisible(find.text('Evening walk'));
     expect(find.text('Evening walk'), findsOneWidget);
     await _capture(tester, '07-calendar');
