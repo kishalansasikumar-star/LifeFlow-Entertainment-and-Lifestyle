@@ -324,24 +324,68 @@ void main() {
       );
       await tester.pumpAndSettle();
       final search = find.byType(TextField);
+      final overview = find.ancestor(
+        of: find.text('Entertainment Overview'),
+        matching: find.byType(FlowCard),
+      );
+      void checkCounts(int total, int upcoming, int completed) {
+        for (final (label, count) in [
+          ('Total plans', total),
+          ('Upcoming', upcoming),
+          ('Completed', completed),
+        ]) {
+          final tileLabel = find.descendant(
+            of: overview,
+            matching: find.text(label),
+          );
+          final tile = find
+              .ancestor(of: tileLabel, matching: find.byType(Column))
+              .first;
+          expect(
+            find.descendant(of: tile, matching: find.text('$count')),
+            findsOneWidget,
+          );
+        }
+      }
+
+      checkCounts(2, 1, 1);
+      await tester.tap(search);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).decoration?.labelText, isNull);
+      expect(find.text('Search plans'), findsOneWidget);
+      tester.view.resetViewInsets();
+
       await tester.enterText(search, ' MOVIES ');
       await tester.pumpAndSettle();
       expect(find.text('Movie night'), findsOneWidget);
       expect(find.text('Game night'), findsNothing);
+      checkCounts(1, 1, 0);
       await tester.enterText(search, ' NIGHT ');
       await tester.pumpAndSettle();
       expect(find.text('Movie night'), findsOneWidget);
       expect(find.text('Game night'), findsOneWidget);
+      checkCounts(2, 1, 1);
       await tester.tap(find.text('Movies').first);
       await tester.pumpAndSettle();
       expect(find.text('Movie night'), findsOneWidget);
       expect(find.text('Game night'), findsNothing);
+      checkCounts(1, 1, 0);
       await tester.enterText(search, 'unmatched');
       await tester.pumpAndSettle();
       expect(find.text('No matching upcoming plans.'), findsOneWidget);
+      checkCounts(0, 0, 0);
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
       expect(find.text('Movie night'), findsOneWidget);
+      checkCounts(1, 1, 0);
+      await tester.tap(find.text('Gaming'));
+      await tester.pumpAndSettle();
+      checkCounts(1, 0, 1);
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      checkCounts(2, 1, 1);
     },
   );
 

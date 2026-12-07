@@ -35,7 +35,6 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
     builder: (context, model, _) {
       final query = searchQuery.trim().toLowerCase();
       final allPlans = model.records(RecordType.entertainment);
-      final completedCount = allPlans.where((plan) => plan.completed).length;
       final currentMinute = DateTime.now().toIso8601String().substring(0, 16);
       final records = allPlans.where((plan) {
         final planCategory = plan.text('category');
@@ -72,7 +71,7 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
                   onChanged: updateSearch,
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    labelText: 'Search plans',
+                    hintText: 'Search plans',
                     prefixIcon: const Icon(Icons.search, color: navy),
                     suffixIcon: searchQuery.isEmpty
                         ? null
@@ -87,7 +86,7 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                _EntertainmentOverview(allPlans.length, completedCount),
+                _EntertainmentOverview(records.length, completed.length),
                 const SizedBox(height: 12),
                 const Text(
                   'Categories',
