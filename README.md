@@ -1,19 +1,254 @@
-# LifeFlow
+# LifeFlow – Personal Lifestyle and Entertainment Planner
 
-LifeFlow is an Android planner for daily activities, entertainment, habits, expenses, personal goals and the calendar.
+LifeFlow is an Android mobile application developed using Flutter and Dart. It helps users organise daily activities, manage habits, plan entertainment, track expenses, set personal goals and view scheduled events in a calendar.
 
-## Run
+The application provides a simple and user-friendly way to manage everyday lifestyle activities in one place.
 
-Use the existing Flutter SDK from the LifeFlow folder. Run `flutter pub get`, then `flutter run` with an Android device or emulator. If Flutter is absent from PATH, use `..\.lifeflow-tools\flutter\bin\flutter.bat`. Run `flutter analyze` and `flutter test` for the project checks. Use `flutter build apk --release` for the release APK.
+## Features
 
-## Firebase
+### 1. Dashboard
+- View a summary of lifestyle activities.
+- Check upcoming activities.
+- View upcoming entertainment plans.
+- Access important application features.
 
-The Android application ID matches `android/app/google-services.json`. The Flutter app uses the matching options in `lib/firebase_options.dart`. The Firebase project needs a Firestore database, the Anonymous sign-in provider and Firestore rules allowing an authenticated user to read and write only their own records. The included `firestore.rules` shows the paths the application uses. The REST API uses the Firebase ID token from the anonymous session.
+### 2. Daily Planner
+- Add, view, edit and delete daily activities.
+- Set activity dates and times.
+- Track pending and completed activities.
+- View activities using a weekly and monthly calendar.
 
-## How the app works
+### 3. Habit Tracker
+- Create and manage daily habits.
+- Track daily habit completion.
+- View daily and weekly progress.
+- Keep separate completion records for each date.
 
-- The Views display data from the Provider ViewModel and call its methods when a user makes a change.
-- The repository saves records to SQLite. A write and its pending sync entry are saved in the same transaction.
-- The sync service checks Firestore, sends pending changes in order and acknowledges successful operations. A refresh keeps locally changed records and locally deleted IDs while their operations are pending.
-- A habit completion uses the habit ID and local date as its key. The calendar reads activity and entertainment records from the same ViewModel as the planners.
+### 4. Entertainment Planner
+- Organise movies, gaming and hobbies.
+- Add and manage entertainment plans.
+- View upcoming and completed plans.
 
+### 5. Lifestyle Expense Tracker
+- Record daily expenses.
+- Manage expense categories.
+- View weekly spending summaries.
+- Display spending by category.
+
+### 6. Personal Goals
+- Create and manage personal goals.
+- Set target values and deadlines.
+- Update current progress.
+- Track goal completion.
+
+### 7. Calendar
+- View scheduled activities and entertainment plans.
+- Navigate between months and dates.
+- View activities for selected dates.
+- Display indicators for scheduled events.
+
+## Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| Flutter | Mobile application development |
+| Dart | Application programming language |
+| Provider | State management |
+| MVVM | Application architecture |
+| SQLite (sqflite) | Local offline database |
+| Firebase Cloud Firestore | Cloud database |
+| Firestore REST API | Cloud data communication |
+| HTTP | API requests and responses |
+| Firebase Anonymous Authentication | Automatic user authentication |
+| connectivity_plus | Network connectivity monitoring |
+| table_calendar | Calendar interface |
+| fl_chart | Data visualisation |
+
+## Application Architecture
+
+LifeFlow follows the Model-View-ViewModel (MVVM) architecture.
+
+The project separates application responsibilities into the following components:
+
+- **Models:** Store application data and handle JSON conversion.
+- **Views:** Display the user interface and receive user input.
+- **ViewModels:** Manage application state and screen logic using Provider and ChangeNotifier.
+- **Repositories:** Handle data operations between local storage and cloud services.
+- **Services:** Manage Firebase authentication, Firestore API requests, connectivity and synchronisation.
+- **Database:** Manage SQLite tables and pending synchronisation operations.
+- **Widgets:** Provide reusable interface components.
+
+## Offline Functionality and Synchronisation
+
+LifeFlow uses SQLite for local data storage and Firebase Cloud Firestore for cloud storage.
+
+The offline system supports Create, Read, Update and Delete (CRUD) operations for:
+
+- Daily Planner
+- Habit Tracker
+- Lifestyle Expense Tracker
+
+### Synchronisation Process
+
+1. The user creates, updates or deletes a record.
+2. The application saves the change in SQLite.
+3. A corresponding operation is added to the pending synchronisation queue.
+4. The application monitors network connectivity.
+5. When internet access is available, pending operations are sent to Firestore.
+6. Successful operations are removed from the queue.
+7. Failed operations remain in the queue for retry.
+
+This approach allows supported features to work without an active internet connection.
+
+## Project Setup
+
+### Requirements
+
+- Flutter SDK 3.50.2
+- Dart SDK 3.14.2
+- Android SDK
+- Visual Studio Code or Android Studio
+- Android emulator or physical Android device
+
+### Flutter SDK Location
+
+The project uses the existing Flutter SDK:
+
+`D:\Mobile Application Course Work-2\.lifeflow-tools\flutter`
+
+### Run the Application
+
+Open the existing LifeFlow project folder:
+
+```powershell
+cd "D:\Mobile Application Course Work-2\LifeFlow"
+```
+
+Get the required packages:
+
+```powershell
+flutter pub get
+```
+
+Run the application:
+
+```powershell
+flutter run
+```
+
+If Flutter is not recognised in the terminal, use the existing SDK directly:
+
+```powershell
+& "..\.lifeflow-tools\flutter\bin\flutter.bat" pub get
+```
+
+```powershell
+& "..\.lifeflow-tools\flutter\bin\flutter.bat" run
+```
+
+## Firebase Configuration
+
+LifeFlow uses Firebase Anonymous Authentication and Cloud Firestore through the Firestore REST API.
+
+Before running the application, ensure that:
+
+1. A Firebase project is available.
+2. An Android application is registered with the correct application ID.
+3. `android/app/google-services.json` contains the matching Android Firebase configuration.
+4. `lib/firebase_options.dart` contains the matching Flutter Firebase configuration.
+5. Anonymous Authentication is enabled in Firebase Authentication.
+6. A Cloud Firestore database is created.
+7. Firestore security rules allow authenticated users to access only their own records.
+
+The application uses the authenticated user's Firebase ID token as a Bearer token for Firestore REST API requests.
+
+The `firestore.rules` file contains the security rules used by the application.
+
+## Testing and Code Analysis
+
+Run the following commands from the project root.
+
+Run Flutter tests:
+
+```powershell
+flutter test
+```
+
+Check code quality:
+
+```powershell
+flutter analyze
+```
+
+Build the Android debug APK:
+
+```powershell
+flutter build apk --debug
+```
+
+Build the Android release APK:
+
+```powershell
+flutter build apk --release
+```
+
+The generated APK files are available in:
+
+`build/app/outputs/flutter-apk/`
+
+## Project Structure
+
+```text
+LifeFlow/
+│
+├── android/
+├── assets/
+│   └── fonts/
+│
+├── lib/
+│   ├── database/
+│   ├── models/
+│   ├── repositories/
+│   ├── services/
+│   ├── utils/
+│   ├── viewmodels/
+│   ├── views/
+│   ├── widgets/
+│   ├── firebase_options.dart
+│   └── main.dart
+│
+├── test/
+├── integration_test/
+├── firebase.json
+├── firestore.rules
+├── pubspec.yaml
+├── pubspec.lock
+└── README.md
+```
+
+## Design Reference
+
+The application interface follows the existing Figma design.
+
+- Figma Design: https://www.figma.com/design/6didMjzyC0weVE8j4KUM6R/LifeFlowMobileApplication?node-id=2-4
+- Figma Prototype: https://www.figma.com/proto/6didMjzyC0weVE8j4KUM6R/LifeFlowMobileApplication?node-id=2-3825
+
+## Project Information
+
+**Project Name:** LifeFlow – Personal Lifestyle and Entertainment Planner
+
+**Domain:** Domain 4 – Entertainment and Lifestyle
+
+**Platform:** Android
+
+**Development Framework:** Flutter
+
+**Programming Language:** Dart
+
+**Architecture:** MVVM
+
+**State Management:** Provider
+
+**Database:** SQLite and Firebase Cloud Firestore
+
+**Purpose:** To provide a single mobile application for managing daily activities, habits, entertainment, expenses and personal goals.
