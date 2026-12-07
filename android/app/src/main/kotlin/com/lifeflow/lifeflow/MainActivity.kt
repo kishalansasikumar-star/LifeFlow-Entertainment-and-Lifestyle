@@ -1,4 +1,4 @@
-package com.kishalan.lifeflow
+package com.lifeflow.lifeflow
 
 import io.flutter.embedding.android.FlutterActivity
 

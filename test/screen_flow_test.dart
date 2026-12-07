@@ -1,0 +1,870 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lifeflow/models/planner_record.dart';
+import 'package:lifeflow/utils/app_colors.dart';
+import 'package:lifeflow/utils/app_constants.dart' show dateLabel;
+import 'package:intl/intl.dart';
+import 'package:lifeflow/utils/app_theme.dart';
+import 'package:lifeflow/viewmodels/planner_viewmodel.dart';
+import 'package:lifeflow/views/lifeflow_shell.dart';
+import 'package:lifeflow/widgets/common/design.dart';
+import 'package:lifeflow/widgets/custom/flow_navigation.dart';
+import 'package:provider/provider.dart';
+
+void main() {
+  testWidgets(
+    'Lifestyle overview fits a narrow phone and opens all six destinations',
+    (tester) async {
+      final model = _TestViewModel();
+      final today = DateTime.now();
+      for (var index = 0; index < 4; index++) {
+        model.fixtures.add(
+          PlannerRecord('future-$index', RecordType.entertainment, {
+            'title': 'Future game $index',
+            'date': dateKey(dayAfter(today, 7)),
+            'start': '14:00',
+            'category': 'Gaming',
+          }),
+        );
+      }
+      await _openShell(tester, model);
+      tester.view.physicalSize = const Size(320, 740);
+      final expense = model.records(RecordType.expense).single;
+      await model.save(RecordType.expense, {
+        ...expense.toJson(),
+        'amount': 12345678.90,
+      }, id: expense.id);
+      // Avoid relying on the current hour for the entertainment count.
+      final movie = model.records(RecordType.entertainment).first;
+      await model.save(RecordType.entertainment, {
+        ...movie.toJson(),
+        'status': 'Completed',
+      }, id: movie.id);
+      await tester.pumpAndSettle();
+
+      final overview = find.ancestor(
+        of: find.text('Lifestyle Overview'),
+        matching: find.byType(FlowCard),
+      );
+      Finder tileLabel(String label) =>
+          find.descendant(of: overview, matching: find.text(label));
+      final sizes = <Size>[];
+      for (final (label, value, destination) in [
+        ('Daily Activities', '0 of 1', 'A little structure, a better day.'),
+        ('Daily Habits', '0 of 1', 'Small steps. Lasting change.'),
+        ('Entertainment', '4 plans', 'Make time for what you love.'),
+        (
+          'Weekly Expenses',
+          'Rs 12,345,678.90',
+          'Spend with a little more intention.',
+        ),
+        ('Personal Goals', '1 active', 'A clear direction. Your own pace.'),
+        ('Weekly Schedule', '2 scheduled', 'Your days, brought together.'),
+      ]) {
+        tester.view.physicalSize = const Size(320, 740);
+        await tester.pumpAndSettle();
+        final tile = find
+            .ancestor(of: tileLabel(label), matching: find.byType(InkWell))
+            .first;
+        sizes.add(tester.getSize(tile));
+        expect(
+          find.descendant(of: tile, matching: find.text(value)),
+          findsOneWidget,
+        );
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+        await tester.tap(tileLabel(label));
+        await tester.pumpAndSettle();
+        expect(find.text(destination), findsOneWidget);
+        if (label == 'Entertainment') {
+          await tester.tap(find.text('Movies'));
+          await tester.pumpAndSettle();
+          expect(find.text('Future game 0'), findsNothing);
+        }
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+      }
+      expect(sizes.toSet(), hasLength(1));
+      await tester.tap(tileLabel('Entertainment'));
+      await tester.pumpAndSettle();
+      expect(find.text('Future game 0'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Planner week, month picker and indicators share the same activities',
+    (tester) async {
+      final today = DateUtils.dateOnly(DateTime.now());
+      final nextWeek = dayAfter(today, 7);
+      final futureDate = DateTime(today.year, today.month + 1, 15);
+      final format = DateFormat('d MMMM');
+      final monthFormat = DateFormat('MMMM yyyy');
+      final model = _TestViewModel();
+      await _openShell(tester, model);
+      await tester.tap(find.text('Daily Planner'));
+      await tester.pumpAndSettle();
+
+      Finder dateCell(DateTime date, String description) =>
+          find.bySemanticsLabel(RegExp('^${dateLabel(date)}.*$description'));
+      void checkProgress(String count, String percentage, double value) {
+        final card = find.ancestor(
+          of: find.text('Daily Progress'),
+          matching: find.byType(FlowCard),
+        );
+        expect(
+          find.descendant(of: card, matching: find.text(count)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text(percentage)),
+          findsOneWidget,
+        );
+        final bar = find.descendant(
+          of: card,
+          matching: find.byType(LinearProgressIndicator),
+        );
+        expect(tester.widget<LinearProgressIndicator>(bar).value, value);
+      }
+
+      checkProgress('0 of 1', '0%', 0);
+      expect(dateCell(today, 'Today, Unfinished activities'), findsOneWidget);
+      await tester.tap(find.byTooltip('Mark completed'));
+      await tester.pumpAndSettle();
+      expect(dateCell(today, 'Today, Completed activities'), findsOneWidget);
+      expect(find.text('1 of 1 done'), findsOneWidget);
+      checkProgress('1 of 1', '100%', 1);
+
+      await tester.drag(
+        find.byKey(const ValueKey('planner-week')),
+        const Offset(-180, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Activities for ${format.format(nextWeek)}'),
+        findsOneWidget,
+      );
+      expect(find.text('Evening walk'), findsNothing);
+      await tester.tap(find.byTooltip('Previous week'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Activities for ${format.format(today)}'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Next week'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Activities for ${format.format(nextWeek)}'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 1 done'), findsOneWidget);
+
+      await tester.tap(find.text(monthFormat.format(today)));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: dateCell(today, 'Today, Completed activities'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Next month'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text(monthFormat.format(futureDate)),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(dateCell(futureDate, r'$'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Activities for ${format.format(futureDate)}'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Add'));
+      await tester.pumpAndSettle();
+      expect(find.text(dateLabel(futureDate)), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Future activity',
+      );
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Future activity'), findsOneWidget);
+      checkProgress('0 of 1', '0%', 0);
+      expect(dateCell(futureDate, 'Unfinished activities'), findsOneWidget);
+
+      final saved = model
+          .records(RecordType.activity)
+          .firstWhere((record) => record.title == 'Future activity');
+      await model.save(RecordType.activity, {
+        ...saved.toJson(),
+        'date': dateKey(dayAfter(futureDate, 1)),
+      }, id: saved.id);
+      await tester.pumpAndSettle();
+      expect(find.text('Future activity'), findsNothing);
+      final edited = model
+          .records(RecordType.activity)
+          .firstWhere((record) => record.id == saved.id);
+      await model.delete(edited);
+      await tester.pumpAndSettle();
+      expect(find.text('No activities for this day.'), findsOneWidget);
+      checkProgress('0 of 0', '0%', 0);
+    },
+  );
+
+  testWidgets('Expense card actions are paired at the bottom right', (
+    tester,
+  ) async {
+    await _openShell(tester, _TestViewModel());
+    await tester.tap(find.text('Expenses'));
+    await tester.pumpAndSettle();
+    final edit = find.byTooltip('Edit expense');
+    final delete = find.byTooltip('Delete expense');
+    await tester.scrollUntilVisible(edit, 150);
+    await tester.pumpAndSettle();
+
+    final editBounds = tester.getRect(edit);
+    final deleteBounds = tester.getRect(delete);
+    expect(editBounds.size, const Size(48, 48));
+    expect(deleteBounds.size, editBounds.size);
+    expect(deleteBounds.top, closeTo(editBounds.top, 0.01));
+    expect(deleteBounds.left - editBounds.right, closeTo(4, 0.01));
+    final card = find.ancestor(of: delete, matching: find.byType(FlowCard));
+    expect(tester.getRect(card).right - deleteBounds.right, closeTo(13, 0.01));
+  });
+
+  testWidgets('Weekly spending donut updates when expenses change', (
+    tester,
+  ) async {
+    final model = _TestViewModel()..fixtures.clear();
+    await _openShell(tester, model);
+    await tester.tap(find.text('Expenses'));
+    await tester.pumpAndSettle();
+
+    List<PieChartSectionData> segments() =>
+        tester.widget<PieChart>(find.byType(PieChart)).data.sections;
+
+    expect(segments().single.color, line);
+    expect(find.text('Rs 0.00'), findsWidgets);
+
+    Future<void> saveExpense(String id, String category, double amount) async {
+      await model.save(RecordType.expense, {
+        'title': '$category expense',
+        'date': dateKey(DateTime.now()),
+        'category': category,
+        'amount': amount,
+      }, id: id);
+      await tester.pumpAndSettle();
+    }
+
+    await saveExpense('food', 'Food', 60);
+    await saveExpense('hobbies', 'Hobbies', 40);
+    expect(segments().map((section) => section.value), [60, 40]);
+    expect(segments().first.color, isNot(segments().last.color));
+    expect(find.text('Rs 100.00'), findsNWidgets(2));
+    expect(find.text('60%'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
+
+    await saveExpense('food', 'Food', 40);
+    expect(segments().map((section) => section.value), [40, 40]);
+    expect(find.text('50%'), findsNWidgets(2));
+
+    final food = model
+        .records(RecordType.expense)
+        .firstWhere((record) => record.id == 'food');
+    await model.delete(food);
+    await tester.pumpAndSettle();
+    expect(segments().single.value, 40);
+    expect(find.text('100%'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Dashboard shows the nearest three unfinished records of each type',
+    (tester) async {
+      final now = DateTime.now();
+      final tomorrow = dateKey(dayAfter(now, 1));
+      final later = dateKey(dayAfter(now, 2));
+      final yesterday = dateKey(dayAfter(now, -1));
+      final model = _TestViewModel()..fixtures.clear();
+      const longName =
+          'First scheduled fixture with a generously long title to check ellipsis';
+      for (final type in [RecordType.activity, RecordType.entertainment]) {
+        for (final (name, date, time, status) in [
+          ('Fourth', later, '12:00', 'Pending'),
+          ('Third', later, '09:00', 'Pending'),
+          ('Finished', tomorrow, '06:00', 'Completed'),
+          ('Second', tomorrow, '11:00', 'Pending'),
+          ('Past', yesterday, '12:00', 'Pending'),
+          (longName, tomorrow, '08:00', 'Pending'),
+        ]) {
+          model.fixtures.add(
+            PlannerRecord(name, type, {
+              'title': '${type.name} $name',
+              'date': date,
+              'start': time,
+              'status': status,
+              if (type == RecordType.entertainment) 'category': 'Movies',
+            }),
+          );
+        }
+      }
+      await _openShell(tester, model);
+
+      final dashboard = find.byKey(const PageStorageKey('dashboard'));
+      for (final type in ['activity', 'entertainment']) {
+        final first = find.text('$type $longName');
+        final second = find.text('$type Second');
+        final third = find.text('$type Third');
+        if (type == 'entertainment') {
+          await tester.drag(dashboard, const Offset(0, -620));
+          await tester.pumpAndSettle();
+        }
+        expect(
+          tester.getTopLeft(first).dy,
+          lessThan(tester.getTopLeft(second).dy),
+        );
+        expect(
+          tester.getTopLeft(second).dy,
+          lessThan(tester.getTopLeft(third).dy),
+        );
+        expect(tester.widget<Text>(first).maxLines, 1);
+        expect(tester.widget<Text>(first).overflow, TextOverflow.ellipsis);
+        for (final excluded in ['Past', 'Finished', 'Fourth']) {
+          expect(find.text('$type $excluded'), findsNothing);
+        }
+      }
+
+      await tester.ensureVisible(find.text('See all'));
+      await tester.tap(find.text('See all'));
+      await tester.pumpAndSettle();
+      expect(find.text('Make time for what you love.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.drag(dashboard, const Offset(0, 620));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('See planner'));
+      await tester.pumpAndSettle();
+      expect(find.text('A little structure, a better day.'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Sync status card aligns with the sheet buttons', (tester) async {
+    await _openShell(tester, _TestViewModel());
+    await tester.tap(find.byTooltip('Connection and sync'));
+    await tester.pumpAndSettle();
+
+    final card = find.ancestor(
+      of: find.text('All changes are up to date'),
+      matching: find.byType(FlowCard),
+    );
+    final button = find.widgetWithText(FilledButton, 'Done');
+    final cardBounds = tester.getRect(card);
+    final buttonBounds = tester.getRect(button);
+    expect(cardBounds.left, closeTo(buttonBounds.left, 0.01));
+    expect(cardBounds.right, closeTo(buttonBounds.right, 0.01));
+  });
+
+  testWidgets('Each header arrow follows its back route', (tester) async {
+    await _openShell(tester, _TestViewModel()..fixtures.clear());
+    final home = find.byKey(const PageStorageKey('dashboard'));
+    final back = find.widgetWithIcon(IconButton, Icons.arrow_back);
+    expect(back, findsOneWidget);
+
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(calls.any((call) => call.method == 'SystemNavigator.pop'), isTrue);
+
+    for (final tab in ['Daily Planner', 'Entertainment', 'Habit', 'Expenses']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FlowNavigation),
+          matching: find.text(tab),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(home, findsOneWidget);
+    }
+
+    await tester.drag(home, const Offset(0, -420));
+    await tester.pumpAndSettle();
+    for (final shortcut in ['Personal Goals', 'Calendar']) {
+      await tester.ensureVisible(find.text(shortcut).last);
+      await tester.tap(find.text(shortcut).last);
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(home, findsOneWidget);
+    }
+  });
+
+  testWidgets(
+    'All seven screens scroll between fixed headers and navigation',
+    verifyFixedScrolling,
+  );
+
+  testWidgets('All seven screens show centred grey text when empty', (
+    tester,
+  ) async {
+    final model = _TestViewModel()..fixtures.clear();
+    await _openShell(tester, model);
+
+    void checkMessage(String message) {
+      final text = find.text(message);
+      final state = find.ancestor(
+        of: text,
+        matching: find.byType(EmptyStateText),
+      );
+      expect(state, findsOneWidget);
+      expect(tester.widget<Text>(text).textAlign, TextAlign.center);
+      expect(tester.widget<Text>(text).style?.color, muted);
+      expect(tester.getCenter(text).dx, closeTo(195, 1));
+      expect(
+        find.ancestor(of: text, matching: find.byType(FlowCard)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: state, matching: find.byType(Icon)),
+        findsNothing,
+      );
+    }
+
+    checkMessage('No upcoming activities.');
+    checkMessage('No upcoming entertainment plans.');
+
+    for (final (tab, messages, action) in [
+      ('Daily Planner', ['No activities for this day.'], 'Add activity'),
+      (
+        'Entertainment',
+        ['No upcoming plans.', 'No completed plans yet.'],
+        'Add entertainment plan',
+      ),
+      ('Habit', ['No habits yet. Add a habit to start.'], 'Add habit'),
+      ('Expenses', ['No expenses yet.'], 'Add expense'),
+    ]) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FlowNavigation),
+          matching: find.text(tab),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final message in messages) {
+        checkMessage(message);
+      }
+      expect(find.widgetWithText(FilledButton, action), findsOneWidget);
+    }
+
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byKey(const PageStorageKey('dashboard')),
+      const Offset(0, -420),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Personal Goals').last);
+    await tester.pumpAndSettle();
+    checkMessage('No active goals.');
+    checkMessage('No completed goals yet.');
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calendar'));
+    await tester.pumpAndSettle();
+    checkMessage('Nothing is planned for this date.');
+  });
+
+  testWidgets('Opens seven screens and Calendar uses the same activity', (
+    tester,
+  ) async {
+    final model = _TestViewModel();
+    await _openShell(tester, model);
+
+    await _capture(tester, '01-dashboard');
+    for (final entry in [
+      ('Daily Planner', 'Daily planner', '02-planner'),
+      ('Entertainment', 'Completed', '04-entertainment'),
+      ('Habit', 'Habit tracker', '03-habits'),
+      ('Expenses', 'Lifestyle expenses', '05-expenses'),
+    ]) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FlowNavigation),
+          matching: find.text(entry.$1),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(entry.$2), findsOneWidget);
+      await _capture(tester, entry.$3);
+    }
+
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byKey(const PageStorageKey('dashboard')),
+      const Offset(0, -420),
+    );
+    await tester.pumpAndSettle();
+    final goalsCard = find.ancestor(
+      of: find.text('Personal Goals').last,
+      matching: find.byType(FlowCard),
+    );
+    final calendarCard = find.ancestor(
+      of: find.text('Calendar'),
+      matching: find.byType(FlowCard),
+    );
+    expect(
+      find.descendant(of: goalsCard, matching: find.text('67%')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getSize(goalsCard).height,
+      tester.getSize(calendarCard).height,
+    );
+    await tester.ensureVisible(find.text('Personal Goals').last);
+    await tester.tap(find.text('Personal Goals').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Active goals'), findsOneWidget);
+    await _capture(tester, '06-goals');
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Calendar'));
+    await tester.tap(find.text('Calendar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Daily agenda'), findsOneWidget);
+    await tester.ensureVisible(find.text('Evening walk'));
+    expect(find.text('Evening walk'), findsOneWidget);
+    await _capture(tester, '07-calendar');
+    await tester.drag(
+      find.byKey(const PageStorageKey('calendar')),
+      const Offset(0, -460),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Back to today'));
+    await tester.tap(find.text('Back to today'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Save validates and puts the activity in the planner', (
+    tester,
+  ) async {
+    final model = _TestViewModel();
+    await _openShell(tester, model);
+    await tester.tap(find.text('Daily Planner'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Activity name *'), findsOneWidget);
+
+    void checkStatusLabels() {
+      final sizes = <Size>[];
+      for (final status in ['Pending', 'In Progress', 'Completed']) {
+        final button = find.widgetWithText(FilledButton, status);
+        final label = find.descendant(of: button, matching: find.text(status));
+        final text = tester.widget<Text>(label);
+        expect(text.style?.fontSize, 12);
+        expect(text.style?.fontWeight, FontWeight.w600);
+        expect(text.maxLines, 1);
+        expect(text.softWrap, isFalse);
+        expect(
+          tester.getCenter(label).dx,
+          closeTo(tester.getCenter(button).dx, 0.01),
+        );
+        expect(
+          tester.getCenter(label).dy,
+          closeTo(tester.getCenter(button).dy, 0.01),
+        );
+        sizes.add(tester.getSize(button));
+      }
+      expect(sizes.toSet(), hasLength(1));
+      expect(sizes.first.height, greaterThanOrEqualTo(48));
+    }
+
+    checkStatusLabels();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a value.'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'Study break');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      model
+          .records(RecordType.activity)
+          .any((record) => record.title == 'Study break'),
+      isTrue,
+    );
+    final edit = find.byTooltip('Edit activity').first;
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit activity'), findsWidgets);
+    checkStatusLabels();
+  });
+}
+
+Future<void> verifyFixedScrolling(
+  WidgetTester tester, {
+  bool useAndroidViewport = false,
+}) async {
+  final model = _TestViewModel();
+  for (final record in model.fixtures.toList()) {
+    for (var index = 0; index < 8; index++) {
+      model.fixtures.add(
+        PlannerRecord('${record.id}-$index', record.type, record.toJson()),
+      );
+    }
+  }
+  await _openShell(tester, model, useAndroidViewport: useAndroidViewport);
+
+  Future<ScrollPosition> checkScroll(String name) async {
+    final content = find.byKey(PageStorageKey(name));
+    final header = find.byType(ScreenHeading);
+    final navigation = find.byType(FlowNavigation);
+    final headerBounds = tester.getRect(header);
+    final navBounds = tester.getRect(navigation);
+    final viewport = tester.getRect(content);
+    expect(viewport.top, closeTo(headerBounds.bottom, 0.01));
+    expect(viewport.bottom, closeTo(navBounds.top, 0.01));
+    expect(headerBounds.top, greaterThanOrEqualTo(useAndroidViewport ? 0 : 26));
+    final clip = find.descendant(of: content, matching: find.byType(ClipRect));
+    expect(clip, findsWidgets);
+    expect(tester.getRect(clip.first), viewport);
+    final scrollable = find.descendant(
+      of: content,
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.pixels, 0);
+    expect(position.maxScrollExtent, greaterThan(0));
+
+    for (var step = 0; step < 14 && position.extentAfter > 1; step++) {
+      await tester.drag(content, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(header), headerBounds);
+      expect(tester.getRect(navigation), navBounds);
+    }
+    expect(position.extentAfter, lessThanOrEqualTo(1));
+    return position;
+  }
+
+  final dashboard = await checkScroll('dashboard');
+  for (final (tab, page) in [
+    ('Daily Planner', 'planner'),
+    ('Entertainment', 'entertainment'),
+    ('Habit', 'habits'),
+    ('Expenses', 'expenses'),
+  ]) {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FlowNavigation),
+        matching: find.text(tab),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await checkScroll(page);
+  }
+
+  await tester.tap(find.text('Home'));
+  await tester.pumpAndSettle();
+  expect(dashboard.extentAfter, lessThanOrEqualTo(1));
+
+  await tester.tap(find.text('Personal Goals').last);
+  await tester.pumpAndSettle();
+  await checkScroll('goals');
+  await tester.tap(find.byTooltip('Back'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Calendar'));
+  await tester.pumpAndSettle();
+  await checkScroll('calendar');
+}
+
+Future<void> _openShell(
+  WidgetTester tester,
+  PlannerViewModel model, {
+  bool useAndroidViewport = false,
+}) async {
+  if (!useAndroidViewport) {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 26, bottom: 13);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+  }
+  await tester.runAsync(() async {
+    final font = FontLoader('Inter')
+      ..addFont(rootBundle.load('assets/fonts/Inter.ttf'));
+    await font.load();
+    if (Platform.environment['LIFEFLOW_CAPTURE'] == '1') {
+      final iconBytes = await File(
+        '../.lifeflow-tools/flutter/bin/cache/artifacts/material_fonts/materialicons-regular.otf',
+      ).readAsBytes();
+      final icons = FontLoader('MaterialIcons')
+        ..addFont(Future.value(iconBytes.buffer.asByteData()));
+      await icons.load();
+    }
+  });
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: const ValueKey('preview'),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: lifeFlowTheme(),
+        home: ChangeNotifierProvider.value(
+          value: model,
+          child: const LifeFlowShell(),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _capture(WidgetTester tester, String name) async {
+  if (Platform.environment['LIFEFLOW_CAPTURE'] != '1') return;
+  await tester.runAsync(() async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('preview')),
+    );
+    final image = await boundary.toImage();
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    final folder = await Directory('build/previews').create(recursive: true);
+    await File('${folder.path}/$name.png')
+        .writeAsBytes(data!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+class _TestViewModel extends ChangeNotifier implements PlannerViewModel {
+  final sampleDate = dateKey(DateTime.now());
+  final fixtures = <PlannerRecord>[];
+
+  _TestViewModel() {
+    fixtures.addAll([
+      PlannerRecord('walk', RecordType.activity, {
+        'title': 'Evening walk',
+        'date': sampleDate,
+        'start': '17:30',
+        'end': '18:00',
+        'status': 'Pending',
+        'notes': 'A walk in the park.',
+      }),
+      PlannerRecord('movie', RecordType.entertainment, {
+        'title': 'Movie night',
+        'date': sampleDate,
+        'start': '20:00',
+        'status': 'Upcoming',
+        'category': 'Movies',
+        'notes': 'Pick up popcorn.',
+      }),
+      PlannerRecord('habit', RecordType.habit, {
+        'title': 'Drink water',
+        'date': sampleDate,
+        'frequency': 'Every day',
+        'icon': 0,
+        'target': '2 litres',
+      }),
+      PlannerRecord('expense', RecordType.expense, {
+        'title': 'Lunch at Greenhouse',
+        'date': sampleDate,
+        'category': 'Food',
+        'amount': 18.50,
+      }),
+      PlannerRecord('goal', RecordType.goal, {
+        'title': 'Read 12 books',
+        'date': sampleDate,
+        'unit': 'books',
+        'current': 8.0,
+        'target': 12.0,
+        'status': 'Active',
+      }),
+    ]);
+  }
+
+  @override
+  bool get online => true;
+
+  @override
+  bool get syncing => false;
+
+  @override
+  String? get syncError => null;
+
+  @override
+  String get displayName => 'Kisho';
+
+  @override
+  int get pendingCount => 0;
+
+  @override
+  List<PlannerRecord> records(RecordType type) =>
+      fixtures.where((record) => record.type == type).toList();
+
+  @override
+  List<PlannerRecord> agenda(DateTime date) => fixtures
+      .where(
+        (record) =>
+            record.date == dateKey(date) &&
+            (record.type == RecordType.activity ||
+                record.type == RecordType.entertainment),
+      )
+      .toList();
+
+  @override
+  List<PlannerRecord> expensesForWeek(DateTime date) =>
+      records(RecordType.expense);
+
+  @override
+  (int, int) habitProgress(DateTime start, int days) => (0, days);
+
+  @override
+  bool habitDone(PlannerRecord habit, DateTime date) => false;
+
+  @override
+  bool habitScheduled(PlannerRecord habit, DateTime date) => true;
+
+  @override
+  Future<void> save(
+    RecordType type,
+    Map<String, dynamic> fields, {
+    String? id,
+  }) async {
+    fixtures.removeWhere((record) => record.id == id);
+    fixtures.add(PlannerRecord(id ?? 'new', type, fields));
+    notifyListeners();
+  }
+
+  @override
+  Future<void> delete(PlannerRecord record) async {
+    fixtures.remove(record);
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+

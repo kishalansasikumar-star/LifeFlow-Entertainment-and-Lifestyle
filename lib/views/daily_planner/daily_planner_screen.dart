@@ -1,263 +1,531 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 
-import '../../models/activity_model.dart';
-import '../../viewmodels/activity_viewmodel.dart';
+import '../../models/planner_record.dart';
+import '../../utils/app_colors.dart';
+import '../../utils/app_constants.dart';
+import '../../viewmodels/planner_viewmodel.dart';
+import '../../widgets/common/design.dart';
+import '../../widgets/common/record_form.dart';
 
-class DailyPlannerScreen extends StatelessWidget {
-  const DailyPlannerScreen({super.key});
-
+class DailyPlannerScreen extends StatefulWidget {
+  const DailyPlannerScreen(this.onBack, {super.key});
+  final VoidCallback onBack;
   @override
-  Widget build(BuildContext context) {
-    final planner = context.watch<ActivityViewModel>();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Daily Planner'),
-        actions: [
-          IconButton(
-            tooltip: 'Sync activities',
-            onPressed: planner.sync,
-            icon: const Icon(Icons.sync),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _edit(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add activity'),
-      ),
-      body: planner.loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              children: [
-                if (planner.syncMessage case final message?)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(message),
-                  ),
-                if (planner.activities.isEmpty)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(planner.error ?? 'No activities scheduled.'),
-                    ),
-                  ),
-                for (final activity in planner.activities)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.schedule),
-                      title: Text(activity.title),
-                      subtitle: Text(
-                        '${DateFormat.yMMMd().add_jm().format(activity.start)}'
-                        ' · ${activity.status}',
-                      ),
-                      onTap: () => _edit(context, activity),
-                      trailing: IconButton(
-                        tooltip: 'Delete activity',
-                        onPressed: () => _delete(context, planner, activity),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-    );
-  }
+  State<DailyPlannerScreen> createState() => _DailyPlannerScreenState();
+}
 
-  Future<void> _edit(BuildContext context, [Activity? activity]) {
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => ActivityForm(activity: activity)),
-    );
-  }
+class _DailyPlannerScreenState extends State<DailyPlannerScreen> {
+  DateTime selected = DateUtils.dateOnly(DateTime.now());
+  double weekDrag = 0;
 
-  Future<void> _delete(
-    BuildContext context,
-    ActivityViewModel planner,
-    Activity activity,
-  ) async {
-    final confirmed = await showDialog<bool>(
+  void selectDate(DateTime date) => setState(() => selected = date);
+
+  void moveWeek(int amount) => selectDate(dayAfter(selected, amount * 7));
+
+  Future<void> openMonthPicker(PlannerViewModel model) async {
+    final date = await showDialog<DateTime>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete activity?'),
-        content: Text(activity.title),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
+      builder: (_) => ChangeNotifierProvider.value(
+        value: model,
+        child: _ActivityMonthPicker(selected),
       ),
     );
-    if (confirmed != true) return;
-    try {
-      await planner.delete(activity.id);
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not delete the activity.')),
-      );
-    }
-  }
-}
-
-class ActivityForm extends StatefulWidget {
-  const ActivityForm({super.key, this.activity, this.date});
-
-  final Activity? activity;
-  final DateTime? date;
-
-  @override
-  State<ActivityForm> createState() => _ActivityFormState();
-}
-
-class _ActivityFormState extends State<ActivityForm> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _title;
-  late final TextEditingController _description;
-  late DateTime _date;
-  late TimeOfDay _start;
-  late TimeOfDay _end;
-  late String _status;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final activity = widget.activity;
-    _title = TextEditingController(text: activity?.title);
-    _description = TextEditingController(text: activity?.description);
-    _date = activity?.start ?? widget.date ?? DateTime.now();
-    _start = activity == null
-        ? const TimeOfDay(hour: 9, minute: 0)
-        : TimeOfDay.fromDateTime(activity.start);
-    _end = activity == null
-        ? const TimeOfDay(hour: 10, minute: 0)
-        : TimeOfDay.fromDateTime(activity.end);
-    _status = activity?.status ?? 'Pending';
-  }
-
-  DateTime _at(TimeOfDay time) =>
-      DateTime(_date.year, _date.month, _date.day, time.hour, time.minute);
-
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (!_at(_end).isAfter(_at(_start))) {
-      _message('End time must be later than start time.');
-      return;
-    }
-    final planner = context.read<ActivityViewModel>();
-    setState(() => _saving = true);
-    try {
-      await planner.save(
-        Activity(
-          id: widget.activity?.id ?? const Uuid().v4(),
-          title: _title.text.trim(),
-          description: _description.text.trim(),
-          start: _at(_start),
-          end: _at(_end),
-          status: _status,
-        ),
-        isNew: widget.activity == null,
-      );
-      if (mounted) Navigator.pop(context);
-    } catch (_) {
-      if (!mounted) return;
-      _message('Could not save the activity.');
-      setState(() => _saving = false);
-    }
-  }
-
-  void _message(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    if (date != null && mounted) selectDate(date);
   }
 
   @override
-  void dispose() {
-    _title.dispose();
-    _description.dispose();
-    super.dispose();
-  }
+  Widget build(BuildContext context) => Consumer<PlannerViewModel>(
+    builder: (context, model, _) {
+      final activities = model
+          .agenda(selected)
+          .where((record) => record.type == RecordType.activity)
+          .toList();
+      final done = activities.where((record) => record.completed).length;
+      final today = DateUtils.dateOnly(DateTime.now());
+      final byDate = _activitiesByDate(model);
+      final monday = weekStart(selected);
+      void add() =>
+          openRecordForm(context, RecordType.activity, date: selected);
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.activity == null ? 'Add activity' : 'Edit activity'),
-      ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextFormField(
-              controller: _title,
-              decoration: const InputDecoration(labelText: 'Activity title'),
-              validator: (value) => (value ?? '').trim().isEmpty
-                  ? 'Enter an activity title'
-                  : null,
-            ),
-            TextFormField(
-              controller: _description,
-              decoration: const InputDecoration(labelText: 'Description'),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Date'),
-              trailing: Text(DateFormat.yMMMd().format(_date)),
-              onTap: () async {
-                final date = await showDatePicker(
-                  context: context,
-                  initialDate: _date,
-                  firstDate: DateTime(1900),
-                  lastDate: DateTime(2100),
-                );
-                if (date != null && mounted) setState(() => _date = date);
-              },
-            ),
-            _timePicker('Start time', _start, (value) => _start = value),
-            _timePicker('End time', _end, (value) => _end = value),
-            DropdownButtonFormField<String>(
-              initialValue: _status,
-              decoration: const InputDecoration(labelText: 'Status'),
-              items: [
-                for (final status in ['Pending', 'In Progress', 'Completed'])
-                  DropdownMenuItem(value: status, child: Text(status)),
+      return Column(
+        children: [
+          ScreenHeading(
+            'Daily planner',
+            'A little structure, a better day.',
+            onBack: widget.onBack,
+            onAdd: add,
+          ),
+          Expanded(
+            child: ScreenContent(
+              key: const PageStorageKey('planner'),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Material(
+                        color: line,
+                        borderRadius: BorderRadius.circular(28),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              tooltip: 'Previous week',
+                              onPressed: () => moveWeek(-1),
+                              icon: const Icon(Icons.chevron_left, color: blue),
+                            ),
+                            Expanded(
+                              child: TextButton(
+                                onPressed: () => openMonthPicker(model),
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                ),
+                                child: Text(
+                                  DateFormat('MMMM yyyy').format(selected),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: ink,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Next week',
+                              onPressed: () => moveWeek(1),
+                              icon: const Icon(
+                                Icons.chevron_right,
+                                color: blue,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      onPressed: () =>
+                          selectDate(DateUtils.dateOnly(DateTime.now())),
+                      style: TextButton.styleFrom(
+                        foregroundColor: navy,
+                        backgroundColor: lavender,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('Today'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                GestureDetector(
+                  key: const ValueKey('planner-week'),
+                  onHorizontalDragStart: (_) => weekDrag = 0,
+                  onHorizontalDragUpdate: (details) =>
+                      weekDrag += details.delta.dx,
+                  onHorizontalDragEnd: (details) {
+                    final velocity = details.primaryVelocity ?? 0;
+                    if (weekDrag.abs() >= 30) {
+                      moveWeek(weekDrag < 0 ? 1 : -1);
+                    } else if (velocity.abs() > 120) {
+                      moveWeek(velocity < 0 ? 1 : -1);
+                    }
+                  },
+                  child: Row(
+                    children: [
+                      for (var offset = 0; offset < 7; offset++) ...[
+                        if (offset > 0) const SizedBox(width: 4),
+                        Expanded(
+                          child: _PlannerDate(
+                            date: dayAfter(monday, offset),
+                            today: today,
+                            selected: selected,
+                            activities:
+                                byDate[dateKey(dayAfter(monday, offset))] ??
+                                const [],
+                            onSelect: selectDate,
+                            showWeekday: true,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _DailyProgressCard(done, activities.length),
+                const SizedBox(height: 16),
+                SectionHeading(
+                  'Activities for ${DateFormat('d MMMM').format(selected)}',
+                  '$done of ${activities.length} done',
+                ),
+                if (activities.isEmpty)
+                  const EmptyStateText('No activities for this day.'),
+                for (final activity in activities) ...[
+                  _ActivityCard(activity),
+                  const SizedBox(height: 15),
+                ],
+                const SizedBox(height: 14),
+                FlowButton('Add activity', add),
               ],
-              onChanged: (status) => setState(() => _status = status!),
             ),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: _saving ? null : _save,
-              child: Text(_saving ? 'Saving…' : 'Save activity'),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _DailyProgressCard extends StatelessWidget {
+  const _DailyProgressCard(this.completed, this.total);
+
+  final int completed;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => FlowCard(
+    gradient: flowGradient,
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Daily Progress',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '$completed of $total',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              percent(completed, total),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ),
+        const Text(
+          'Activities completed',
+          style: TextStyle(color: lavender, fontSize: 13),
+        ),
+        const SizedBox(height: 7),
+        FlowProgress(
+          fraction(completed, total),
+          color: const Color(0xFFBEBEFF),
+        ),
+      ],
+    ),
+  );
+}
+
+Map<String, List<PlannerRecord>> _activitiesByDate(PlannerViewModel model) {
+  final days = <String, List<PlannerRecord>>{};
+  for (final activity in model.records(RecordType.activity)) {
+    days.putIfAbsent(activity.date, () => []).add(activity);
+  }
+  return days;
+}
+
+class _PlannerDate extends StatelessWidget {
+  const _PlannerDate({
+    required this.date,
+    required this.today,
+    required this.selected,
+    required this.activities,
+    required this.onSelect,
+    this.showWeekday = false,
+    this.inMonth = true,
+  });
+
+  final DateTime date;
+  final DateTime today;
+  final DateTime selected;
+  final List<PlannerRecord> activities;
+  final ValueChanged<DateTime> onSelect;
+  final bool showWeekday;
+  final bool inMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    final isToday = DateUtils.isSameDay(date, today);
+    final isSelected = DateUtils.isSameDay(date, selected);
+    final hasPending = activities.any((record) => !record.completed);
+    final hasCompleted = activities.any((record) => record.completed);
+
+    return Semantics(
+      label: [
+        dateLabel(date),
+        if (isToday) 'Today',
+        if (hasPending) 'Unfinished activities',
+        if (hasCompleted) 'Completed activities',
+      ].join(', '),
+      button: true,
+      selected: isSelected,
+      excludeSemantics: true,
+      onTap: () => onSelect(date),
+      child: InkWell(
+        onTap: () => onSelect(date),
+        borderRadius: BorderRadius.circular(8),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: isSelected
+                ? const Color(0xFFBEBEFF)
+                : showWeekday
+                ? const Color(0xFFF5F5F5)
+                : Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: isToday ? blue : Colors.transparent),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: showWeekday ? 62 : 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (showWeekday) ...[
+                    Text(
+                      DateFormat('E').format(date)[0],
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    const SizedBox(height: 2),
+                  ],
+                  Text(
+                    '${date.day}',
+                    style: TextStyle(
+                      color: inMonth ? ink : muted,
+                      fontSize: 16,
+                      fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  SizedBox(
+                    height: 9,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (hasPending)
+                          const Icon(Icons.circle, color: navy, size: 5),
+                        if (hasPending && hasCompleted)
+                          const SizedBox(width: 3),
+                        if (hasCompleted)
+                          const Icon(Icons.check, color: blue, size: 9),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
+}
 
-  Widget _timePicker(
-    String title,
-    TimeOfDay value,
-    ValueChanged<TimeOfDay> set,
-  ) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(title),
-      trailing: Text(value.format(context)),
-      onTap: () async {
-        final time = await showTimePicker(context: context, initialTime: value);
-        if (time != null && mounted) setState(() => set(time));
-      },
-    );
+class _ActivityMonthPicker extends StatefulWidget {
+  const _ActivityMonthPicker(this.selected);
+  final DateTime selected;
+
+  @override
+  State<_ActivityMonthPicker> createState() => _ActivityMonthPickerState();
+}
+
+class _ActivityMonthPickerState extends State<_ActivityMonthPicker> {
+  late DateTime month = DateTime(widget.selected.year, widget.selected.month);
+
+  void moveMonth(int offset) =>
+      setState(() => month = DateTime(month.year, month.month + offset));
+
+  @override
+  Widget build(BuildContext context) => Consumer<PlannerViewModel>(
+    builder: (context, model, _) {
+      final today = DateUtils.dateOnly(DateTime.now());
+      final first = weekStart(month);
+      final last = DateTime(month.year, month.month + 1, 0);
+      final rows = ((month.weekday - 1 + last.day) / 7).ceil();
+      final byDate = _activitiesByDate(model);
+      return Dialog(
+        backgroundColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Previous month',
+                    onPressed: () => moveMonth(-1),
+                    icon: const Icon(Icons.chevron_left, color: blue),
+                  ),
+                  Expanded(
+                    child: Text(
+                      DateFormat('MMMM yyyy').format(month),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Next month',
+                    onPressed: () => moveMonth(1),
+                    icon: const Icon(Icons.chevron_right, color: blue),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  for (final letter in 'MTWTFSS'.split(''))
+                    Expanded(
+                      child: Text(
+                        letter,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              for (var row = 0; row < rows; row++)
+                Row(
+                  children: [
+                    for (var column = 0; column < 7; column++)
+                      Expanded(
+                        child: _date(
+                          dayAfter(first, row * 7 + column),
+                          today,
+                          byDate,
+                        ),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 6),
+              const Wrap(
+                spacing: 16,
+                children: [
+                  Text(
+                    '●  Unfinished',
+                    style: TextStyle(color: navy, fontSize: 12),
+                  ),
+                  Text(
+                    '✓  Completed',
+                    style: TextStyle(color: blue, fontSize: 12),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _date(
+    DateTime date,
+    DateTime today,
+    Map<String, List<PlannerRecord>> byDate,
+  ) => _PlannerDate(
+    date: date,
+    today: today,
+    selected: widget.selected,
+    activities: byDate[dateKey(date)] ?? const [],
+    onSelect: (date) => Navigator.pop(context, date),
+    inMonth: date.month == month.month,
+  );
+}
+
+class _ActivityCard extends StatelessWidget {
+  const _ActivityCard(this.activity);
+  final PlannerRecord activity;
+
+  Future<void> toggle(BuildContext context) async {
+    final model = Provider.of<PlannerViewModel>(context, listen: false);
+    try {
+      await model.save(RecordType.activity, {
+        ...activity.toJson(),
+        'status': activity.completed ? 'Pending' : 'Completed',
+      }, id: activity.id);
+      if (context.mounted)
+        showFeedback(
+          context,
+          model.online
+              ? 'Activity updated.'
+              : 'Saved on this device. Sync pending.',
+        );
+    } catch (_) {
+      if (context.mounted)
+        showFeedback(context, 'Could not update the activity.', error: true);
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => FlowCard(
+    padding: const EdgeInsets.fromLTRB(16, 6, 8, 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: flowTitle(activity.title)),
+            SizedBox.square(
+              dimension: 48,
+              child: IconButton(
+                tooltip: activity.completed ? 'Mark pending' : 'Mark completed',
+                color: activity.completed ? blue : muted,
+                icon: Icon(
+                  activity.completed
+                      ? Icons.check_circle_outline
+                      : Icons.radio_button_unchecked,
+                ),
+                onPressed: () => toggle(context),
+              ),
+            ),
+          ],
+        ),
+        if (activity.text('notes').isNotEmpty)
+          smallText(activity.text('notes')),
+        Row(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      timeRange(activity),
+                      style: const TextStyle(color: muted, fontSize: 12),
+                    ),
+                    StatusBadge(activity.text('status')),
+                  ],
+                ),
+              ),
+            ),
+            RecordActions(activity, 'activity'),
+          ],
+        ),
+      ],
+    ),
+  );
 }

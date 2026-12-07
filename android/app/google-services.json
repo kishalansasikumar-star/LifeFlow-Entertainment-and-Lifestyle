@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "757368508431",
+    "project_id": "lifeflow-48010",
+    "storage_bucket": "lifeflow-48010.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:757368508431:android:52deceeb971bcbfa23937a",
+        "android_client_info": {
+          "package_name": "com.kishalan.lifeflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA1fjo_8EmugieWHSGFGgsvXWqE3aStRiI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

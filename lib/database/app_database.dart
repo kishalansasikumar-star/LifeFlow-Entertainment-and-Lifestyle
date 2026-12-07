@@ -1,140 +1,126 @@
 import 'dart:convert';
 
-import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
-import 'package:uuid/uuid.dart';
+
+import '../models/planner_record.dart';
+import 'pending_changes_dao.dart';
 
 class AppDatabase {
-  AppDatabase(this.database);
-
-  final Database database;
-  int revision = 0;
+  AppDatabase(this.db);
+  final Database db;
+  final pending = PendingChangesDao();
 
   static Future<AppDatabase> open() async {
-    final file = path.join(await getDatabasesPath(), 'lifeflow.db');
+    final path = await getDatabasesPath();
     final database = await openDatabase(
-      file,
+      '$path/lifeflow.db',
       version: 1,
-      onCreate: (database, version) async {
-        await database.execute('''
-          CREATE TABLE records (
-            owner TEXT NOT NULL,
-            collection TEXT NOT NULL,
-            document_id TEXT NOT NULL,
-            data TEXT NOT NULL,
-            PRIMARY KEY (owner, collection, document_id)
-          )
-        ''');
-        await database.execute('''
-          CREATE TABLE pending_changes (
-            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-            operation_id TEXT NOT NULL UNIQUE,
-            owner TEXT NOT NULL,
-            collection TEXT NOT NULL,
-            document_id TEXT NOT NULL,
-            operation TEXT NOT NULL,
-            data TEXT,
-            created_at TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending'
-          )
-        ''');
-        await database.execute('''
-          CREATE INDEX pending_records
-          ON pending_changes (owner, collection, document_id)
-        ''');
+      onCreate: (db, _) async {
+        for (final type in RecordType.values) {
+          await db.execute(
+            'CREATE TABLE ${type.collection} (id TEXT PRIMARY KEY, data TEXT NOT NULL)',
+          );
+        }
+        await db.execute(
+          'CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+        );
+        await PendingChangesDao.create(db);
       },
     );
     return AppDatabase(database);
   }
 
-  Future<List<Map<String, dynamic>>> read(
-    String owner,
-    String collection,
-  ) async {
-    final rows = await database.query(
-      'records',
-      where: 'owner = ? AND collection = ?',
-      whereArgs: [owner, collection],
+  Future<String> displayName() async {
+    final rows = await db.query(
+      'settings',
+      where: 'name = ?',
+      whereArgs: ['displayName'],
     );
+    return rows.isEmpty ? '' : rows.first['value'] as String;
+  }
+
+  Future<void> setDisplayName(String value) async {
+    await db.insert('settings', {
+      'name': 'displayName',
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<bool> bindOwner(String uid) => db.transaction((transaction) async {
+    final rows = await transaction.query(
+      'settings',
+      where: 'name = ?',
+      whereArgs: ['owner'],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return rows.first['value'] == uid;
+    await transaction.insert('settings', {'name': 'owner', 'value': uid});
+    return true;
+  });
+
+  Future<List<PlannerRecord>> records(RecordType type) async {
+    final rows = await db.query(type.collection);
     return rows
         .map(
-          (row) => {
-            ...jsonDecode(row['data'] as String) as Map<String, dynamic>,
-            'id': row['document_id'] as String,
-          },
+          (row) => PlannerRecord.fromJson(
+            row['id'] as String,
+            type,
+            jsonDecode(row['data'] as String) as Map<String, dynamic>,
+          ),
         )
         .toList();
   }
 
-  Future<void> change({
-    required String owner,
-    required String collection,
-    required String documentId,
-    required String operation,
-    Map<String, dynamic>? data,
-  }) async {
-    final encoded = data == null ? null : jsonEncode(data);
-    final key = [owner, collection, documentId];
-
-    // Commit the visible change and its sync operation together.
-    await database.transaction((transaction) async {
-      if (operation == 'delete') {
-        await transaction.delete(
-          'records',
-          where: 'owner = ? AND collection = ? AND document_id = ?',
-          whereArgs: key,
-        );
-      } else {
-        await transaction.insert('records', {
-          'owner': owner,
-          'collection': collection,
-          'document_id': documentId,
-          'data': encoded,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-      await transaction.insert('pending_changes', {
-        'operation_id': const Uuid().v4(),
-        'owner': owner,
-        'collection': collection,
-        'document_id': documentId,
-        'operation': operation,
-        'data': encoded,
-        'created_at': DateTime.now().toUtc().toIso8601String(),
+  Future<void> change(PlannerRecord record, String operation) =>
+      db.transaction((transaction) async {
+        // The local edit and its queue entry must both succeed.
+        if (operation == 'delete') {
+          await transaction.delete(
+            record.type.collection,
+            where: 'id = ?',
+            whereArgs: [record.id],
+          );
+        } else {
+          await _put(transaction, record);
+        }
+        await pending.add(transaction, record, operation);
       });
-      revision++;
-    });
-  }
 
-  Future<void> replaceFromCloud({
-    required String owner,
-    required String collection,
-    required int expectedRevision,
-    required List<Map<String, dynamic>> records,
-  }) async {
-    await database.transaction((transaction) async {
-      // Discard a response that was fetched while a local write was committed.
-      if (revision != expectedRevision) return;
-      final key = [owner, collection];
-      final pending = await transaction.query(
-        'pending_changes',
-        where: 'owner = ? AND collection = ?',
-        whereArgs: key,
-        limit: 1,
-      );
-      if (pending.isNotEmpty) return;
-      await transaction.delete(
-        'records',
-        where: 'owner = ? AND collection = ?',
-        whereArgs: key,
-      );
-      for (final record in records) {
-        await transaction.insert('records', {
-          'owner': owner,
-          'collection': collection,
-          'document_id': record['id'],
-          'data': jsonEncode(record),
-        });
-      }
-    });
+  Future<void> replaceFromCloud(RecordType type, List<PlannerRecord> records) =>
+      db.transaction((transaction) async {
+        final queued = await transaction.query(
+          'pending_changes',
+          columns: ['document_id'],
+          where: 'collection = ?',
+          whereArgs: [type.collection],
+        );
+        final protected = queued
+            .map((row) => row['document_id'] as String)
+            .toSet();
+
+        // Keep local edits and deletes while their operations are still queued.
+        for (final row in await transaction.query(
+          type.collection,
+          columns: ['id'],
+        )) {
+          final id = row['id'] as String;
+          if (!protected.contains(id)) {
+            await transaction.delete(
+              type.collection,
+              where: 'id = ?',
+              whereArgs: [id],
+            );
+          }
+        }
+        for (final record in records) {
+          if (!protected.contains(record.id)) await _put(transaction, record);
+        }
+      });
+
+  Future<void> _put(Transaction transaction, PlannerRecord record) async {
+    await transaction.insert(record.type.collection, {
+      'id': record.id,
+      'data': jsonEncode(record.toJson()),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 }

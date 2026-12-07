@@ -3,7 +3,7 @@
     <application
         android:label="LifeFlow"
         android:name="${applicationName}"
-        android:icon="@drawable/ic_lifeflow">
+        android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -44,3 +44,4 @@
         </intent>
     </queries>
 </manifest>
+

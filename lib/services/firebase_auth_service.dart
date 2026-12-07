@@ -1,33 +1,23 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
 class FirebaseAuthService {
+  final FirebaseAuth auth;
   FirebaseAuthService(this.auth);
 
-  final FirebaseAuth auth;
-  Future<User>? _signIn;
-
   Future<User> user() async {
-    final currentUser = auth.currentUser;
-    if (currentUser != null) return currentUser;
-    final signIn = _signIn ??= _signInAnonymously();
-    try {
-      return await signIn;
-    } finally {
-      if (identical(_signIn, signIn)) _signIn = null;
-    }
-  }
-
-  Future<User> _signInAnonymously() async {
+    final existing = auth.currentUser;
+    if (existing != null) return existing;
     final credential = await auth.signInAnonymously();
-    return credential.user ??
-        (throw StateError('Firebase sign-in returned no user.'));
+    final account = credential.user;
+    if (account == null)
+      throw StateError('Firebase sign-in did not return an account.');
+    return account;
   }
 
-  Future<String> token(User user, {bool refresh = false}) async {
-    final token = await user.getIdToken(refresh);
-    if (token == null) {
-      throw StateError('Firebase sign-in token is unavailable.');
-    }
+  Future<String> token(User account, {bool refresh = false}) async {
+    final token = await account.getIdToken(refresh);
+    if (token == null || token.isEmpty)
+      throw StateError('Missing Firebase ID token.');
     return token;
   }
 }

@@ -1,24 +1,76 @@
-import 'app_database.dart';
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../models/planner_record.dart';
+
+class PendingChange {
+  const PendingChange(this.id, this.record, this.operation);
+
+  final int id;
+  final PlannerRecord record;
+  final String operation;
+}
 
 class PendingChangesDao {
-  PendingChangesDao(this.database);
+  static Future<void> create(Database db) => db.execute('''
+    CREATE TABLE pending_changes (
+      operation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      collection TEXT NOT NULL,
+      document_id TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      record_data TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+    )
+  ''');
 
-  final AppDatabase database;
+  Future<void> add(
+    Transaction transaction,
+    PlannerRecord record,
+    String operation,
+  ) async {
+    await transaction.insert('pending_changes', {
+      'collection': record.type.collection,
+      'document_id': record.id,
+      'operation': operation,
+      'record_data': jsonEncode(record.toJson()),
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
 
-  Future<List<Map<String, Object?>>> pending(String owner) {
-    return database.database.query(
+  Future<List<PendingChange>> read(Database db) async {
+    final rows = await db.query('pending_changes', orderBy: 'operation_id');
+    return rows.map((row) {
+      final type = RecordType.values.firstWhere(
+        (type) => type.collection == row['collection'],
+      );
+      return PendingChange(
+        row['operation_id'] as int,
+        PlannerRecord.fromJson(
+          row['document_id'] as String,
+          type,
+          jsonDecode(row['record_data'] as String) as Map<String, dynamic>,
+        ),
+        row['operation'] as String,
+      );
+    }).toList();
+  }
+
+  Future<void> acknowledge(Database db, int id) async {
+    await db.delete(
       'pending_changes',
-      where: 'owner = ?',
-      whereArgs: [owner],
-      orderBy: 'sequence ASC',
+      where: 'operation_id = ?',
+      whereArgs: [id],
     );
   }
 
-  Future<void> acknowledge(String operationId) async {
-    await database.database.delete(
+  Future<void> markFailed(Database db, int id) async {
+    await db.update(
       'pending_changes',
+      {'status': 'retry'},
       where: 'operation_id = ?',
-      whereArgs: [operationId],
+      whereArgs: [id],
     );
   }
 }

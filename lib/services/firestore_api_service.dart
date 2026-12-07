@@ -3,90 +3,142 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
+import '../database/pending_changes_dao.dart';
+import '../firebase_options.dart';
+import '../models/planner_record.dart';
 import 'firebase_auth_service.dart';
 
 class FirestoreApiService {
-  FirestoreApiService(this.projectId, this.auth, this.client);
-
-  final String projectId;
+  FirestoreApiService(this.auth);
   final FirebaseAuthService auth;
-  final http.Client client;
+  final _client = http.Client();
 
-  Uri _uri(User user, String collection, [String? id]) {
+  Uri _uri(
+    User user,
+    RecordType type, {
+    String? id,
+    Map<String, String>? query,
+  }) {
     return Uri(
       scheme: 'https',
       host: 'firestore.googleapis.com',
       pathSegments: [
         'v1',
         'projects',
-        projectId,
+        firebaseOptions.projectId,
         'databases',
         '(default)',
         'documents',
         'users',
         user.uid,
-        collection,
+        type.collection,
         ?id,
       ],
+      queryParameters: query,
     );
   }
 
-  Future<http.Response> _send(
+  Future<http.Response> _request(
     User user,
     String method,
     Uri uri, [
-    Map<String, dynamic>? data,
+    String? body,
   ]) async {
-    Future<http.Response> send({bool refresh = false}) async {
-      final token = await auth.token(user, refresh: refresh);
-      final request = http.Request(method, uri);
-      request.headers['Authorization'] = 'Bearer $token';
-      if (data != null) {
-        request.headers['Content-Type'] = 'application/json';
-        request.body = jsonEncode({
-          'fields': data.map((key, value) => MapEntry(key, _encode(value))),
-        });
-      }
-      return client
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final token = await auth.token(user, refresh: attempt == 1);
+      final request = http.Request(method, uri)
+        ..headers['Authorization'] = 'Bearer $token'
+        ..headers['Content-Type'] = 'application/json';
+      if (body != null) request.body = body;
+      final response = await _client
           .send(request)
           .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode != 401 || attempt == 1) return response;
     }
-
-    final response = await send();
-    if (response.statusCode == 401) return send(refresh: true);
-    return response;
+    throw StateError('Firebase session expired.');
   }
 
-  Map<String, Object?> _encode(Object? value) {
-    if (value == null) return {'nullValue': null};
-    if (value is bool) return {'booleanValue': value};
-    if (value is int) return {'integerValue': value.toString()};
-    if (value is double) return {'doubleValue': value};
-    if (value is String) return {'stringValue': value};
-    if (value is List) {
-      return {
-        'arrayValue': {'values': value.map(_encode).toList()},
-      };
-    }
-    throw FormatException('Unsupported record field: ${value.runtimeType}');
+  Future<List<PlannerRecord>> read(User user, RecordType type) async {
+    final records = <PlannerRecord>[];
+    String? nextPage;
+    do {
+      final response = await _request(
+        user,
+        'GET',
+        _uri(
+          user,
+          type,
+          query: {
+            'pageSize': '100',
+            if (nextPage != null) 'pageToken': nextPage,
+          },
+        ),
+      );
+      _check(response);
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      final documents = json['documents'] as List<dynamic>? ?? [];
+      for (final item in documents) {
+        final document = item as Map<String, dynamic>;
+        final id = (document['name'] as String).split('/').last;
+        final fields = document['fields'] as Map<String, dynamic>? ?? {};
+        records.add(
+          PlannerRecord.fromJson(
+            id,
+            type,
+            fields.map((key, value) {
+              final data = value as Map<String, dynamic>;
+              if (data.containsKey('integerValue')) {
+                return MapEntry(
+                  key,
+                  int.parse(data['integerValue'].toString()),
+                );
+              }
+              if (data.containsKey('doubleValue'))
+                return MapEntry(key, data['doubleValue']);
+              return MapEntry(key, data['stringValue'] as String);
+            }),
+          ),
+        );
+      }
+      nextPage = json['nextPageToken'] as String?;
+    } while (nextPage != null && nextPage.isNotEmpty);
+    return records;
   }
 
-  Object? _decode(Map<String, dynamic> value) {
-    if (value.containsKey('nullValue')) return null;
-    if (value.containsKey('booleanValue')) return value['booleanValue'] as bool;
-    if (value.containsKey('integerValue')) {
-      return int.parse(value['integerValue'] as String);
+  Future<void> write(User user, PendingChange change) async {
+    final record = change.record;
+    final document = _uri(user, record.type, id: record.id);
+    if (change.operation == 'delete') {
+      final response = await _request(user, 'DELETE', document);
+      // An already absent document also satisfies a repeated deletion.
+      if (response.statusCode != 404) _check(response);
+      return;
     }
-    if (value.containsKey('doubleValue')) return value['doubleValue'] as num;
-    if (value.containsKey('stringValue')) return value['stringValue'] as String;
-    if (value['arrayValue'] case final Map<String, dynamic> array) {
-      final values = array['values'] as List? ?? [];
-      return values
-          .map((item) => _decode(item as Map<String, dynamic>))
-          .toList();
+
+    final body = jsonEncode({
+      'fields': record.toJson().map((key, value) {
+        if (value is int)
+          return MapEntry(key, {'integerValue': value.toString()});
+        if (value is double) return MapEntry(key, {'doubleValue': value});
+        return MapEntry(key, {'stringValue': value.toString()});
+      }),
+    });
+    if (change.operation == 'create') {
+      final response = await _request(
+        user,
+        'POST',
+        _uri(user, record.type, query: {'documentId': record.id}),
+        body,
+      );
+      if (response.statusCode != 409) {
+        _check(response);
+        return;
+      }
     }
-    throw const FormatException('Unsupported Firestore field.');
+
+    // The same document ID is reused on retry. Pending local edits take priority.
+    _check(await _request(user, 'PATCH', document, body));
   }
 
   void _check(http.Response response) {
@@ -95,67 +147,5 @@ class FirestoreApiService {
         'Firestore request failed (HTTP ${response.statusCode}).',
       );
     }
-  }
-
-  Future<List<Map<String, dynamic>>> read(User user, String collection) async {
-    final records = <Map<String, dynamic>>[];
-    String? pageToken;
-    do {
-      final uri = _uri(
-        user,
-        collection,
-      ).replace(queryParameters: {'pageSize': '100', 'pageToken': ?pageToken});
-      final response = await _send(user, 'GET', uri);
-      _check(response);
-      // Decode the entire result before saving it locally.
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      for (final document in body['documents'] as List? ?? []) {
-        final fields = document['fields'] as Map<String, dynamic>? ?? {};
-        records.add({
-          ...fields.map(
-            (key, value) =>
-                MapEntry(key, _decode(value as Map<String, dynamic>)),
-          ),
-          'id': (document['name'] as String).split('/').last,
-        });
-      }
-      pageToken = body['nextPageToken'] as String?;
-    } while (pageToken != null && pageToken.isNotEmpty);
-    return records;
-  }
-
-  Future<void> write(
-    User user,
-    String collection,
-    String id,
-    String operation,
-    Map<String, dynamic>? data,
-  ) async {
-    final document = _uri(user, collection, id);
-    if (operation == 'delete') {
-      final response = await _send(user, 'DELETE', document);
-      if (response.statusCode != 404) _check(response);
-      return;
-    }
-    if (operation == 'create') {
-      final response = await _send(
-        user,
-        'POST',
-        _uri(user, collection).replace(queryParameters: {'documentId': id}),
-        data,
-      );
-      // The same stable ID is used if a previous response was lost.
-      if (response.statusCode != 409) _check(response);
-      return;
-    }
-    if (operation != 'update') throw ArgumentError.value(operation);
-    _check(
-      await _send(
-        user,
-        'PATCH',
-        document.replace(queryParameters: {'currentDocument.exists': 'true'}),
-        data,
-      ),
-    );
   }
 }

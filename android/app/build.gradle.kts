@@ -1,20 +1,11 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
-    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val signingProperties = Properties()
-val signingFile = rootProject.file("key.properties")
-if (signingFile.exists()) {
-    signingFile.inputStream().use { signingProperties.load(it) }
-}
-
 android {
-    namespace = "com.kishalan.lifeflow"
+    namespace = "com.lifeflow.lifeflow"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -24,10 +15,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.kishalan.lifeflow"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
@@ -38,19 +26,10 @@ android {
         versionName = flutter.versionName
     }
 
-    signingConfigs {
-        if (signingFile.exists()) {
-            create("courseworkRelease") {
-                storeFile = rootProject.file(signingProperties.getProperty("storeFile"))
-                storePassword = signingProperties.getProperty("storePassword")
-                keyAlias = signingProperties.getProperty("keyAlias")
-                keyPassword = storePassword
-            }
-        }
-    }
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("courseworkRelease")
+            // Use the debug key for the local coursework APK.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
@@ -64,3 +43,4 @@ kotlin {
 flutter {
     source = "../.."
 }
+
