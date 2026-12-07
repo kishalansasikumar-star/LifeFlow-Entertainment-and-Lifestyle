@@ -19,6 +19,45 @@ import 'package:provider/provider.dart';
 
 void main() {
   testWidgets(
+    'Entertainment searches plan names within the selected category',
+    (tester) async {
+      final model = _TestViewModel();
+      model.fixtures.add(
+        const PlannerRecord('game-search', RecordType.entertainment, {
+          'title': 'Game night',
+          'category': 'Gaming',
+          'status': 'Completed',
+          'date': '2026-12-01',
+          'start': '18:00',
+        }),
+      );
+      await _openShell(tester, model);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FlowNavigation),
+          matching: find.text('Entertainment'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final search = find.byType(TextField);
+      await tester.enterText(search, ' NIGHT ');
+      await tester.pumpAndSettle();
+      expect(find.text('Movie night'), findsOneWidget);
+      expect(find.text('Game night'), findsOneWidget);
+      await tester.tap(find.text('Movies').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Movie night'), findsOneWidget);
+      expect(find.text('Game night'), findsNothing);
+      await tester.enterText(search, 'unmatched');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching upcoming plans.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Movie night'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Lifestyle overview fits a narrow phone and opens all six destinations',
     (tester) async {
       final model = _TestViewModel();
@@ -83,7 +122,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(destination), findsOneWidget);
         if (label == 'Entertainment') {
-          await tester.tap(find.text('Movies'));
+          await tester.tap(find.text('Movies').first);
           await tester.pumpAndSettle();
           expect(find.text('Future game 0'), findsNothing);
         }
@@ -657,7 +696,7 @@ Future<void> verifyFixedScrolling(
       of: content,
       matching: find.byType(Scrollable),
     );
-    final position = tester.state<ScrollableState>(scrollable).position;
+    final position = tester.state<ScrollableState>(scrollable.first).position;
     expect(position.pixels, 0);
     expect(position.maxScrollExtent, greaterThan(0));
 
@@ -867,4 +906,3 @@ class _TestViewModel extends ChangeNotifier implements PlannerViewModel {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
-

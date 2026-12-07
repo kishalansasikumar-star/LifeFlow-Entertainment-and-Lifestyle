@@ -17,15 +17,30 @@ class EntertainmentScreen extends StatefulWidget {
 
 class _EntertainmentScreenState extends State<EntertainmentScreen> {
   String? category;
+  final searchController = TextEditingController();
+  String searchQuery = '';
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  void updateSearch(String value) {
+    setState(() => searchQuery = value);
+  }
 
   @override
   Widget build(BuildContext context) => Consumer<PlannerViewModel>(
     builder: (context, model, _) {
+      final query = searchQuery.trim().toLowerCase();
       final records =
           model
               .records(RecordType.entertainment)
               .where(
-                (item) => category == null || item.text('category') == category,
+                (item) =>
+                    (category == null || item.text('category') == category) &&
+                    item.title.toLowerCase().contains(query),
               )
               .toList()
             ..sort(
@@ -52,6 +67,26 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
               key: const PageStorageKey('entertainment'),
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
               children: [
+                TextField(
+                  controller: searchController,
+                  onChanged: updateSearch,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    labelText: 'Search plans',
+                    prefixIcon: const Icon(Icons.search, color: navy),
+                    suffixIcon: searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              searchController.clear();
+                              updateSearch('');
+                            },
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     for (
@@ -102,7 +137,11 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
                 const SizedBox(height: 17),
                 SectionHeading('Upcoming', '${upcoming.length} plans'),
                 if (upcoming.isEmpty)
-                  const EmptyStateText('No upcoming plans.'),
+                  EmptyStateText(
+                    query.isEmpty
+                        ? 'No upcoming plans.'
+                        : 'No matching upcoming plans.',
+                  ),
                 for (var index = 0; index < upcoming.length; index++) ...[
                   _PlanCard(upcoming[index], index == 0),
                   const SizedBox(height: 14),
@@ -110,7 +149,11 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
                 const SizedBox(height: 7),
                 SectionHeading('Completed', '${completed.length} plans'),
                 if (completed.isEmpty)
-                  const EmptyStateText('No completed plans yet.'),
+                  EmptyStateText(
+                    query.isEmpty
+                        ? 'No completed plans yet.'
+                        : 'No matching completed plans.',
+                  ),
                 for (final record in completed) ...[
                   FlowCard(
                     onTap: () => openRecordForm(
