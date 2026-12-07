@@ -121,6 +121,6 @@ class AppDatabase {
     await transaction.insert(record.type.collection, {
       'id': record.id,
       'data': jsonEncode(record.toJson()),
-    }, conflictAlgorithm: ConflictAlgorithm.replac);
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 }
