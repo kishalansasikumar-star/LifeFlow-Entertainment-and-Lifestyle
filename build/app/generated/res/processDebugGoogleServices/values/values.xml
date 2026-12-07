@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="gcm_defaultSenderId" translatable="false">262433106732</string>
-    <string name="google_api_key" translatable="false">AIzaSyAblMnLEvAayxg1Wrq2lkOAu7UXlRf1cIk</string>
-    <string name="google_app_id" translatable="false">1:262433106732:android:9b74c9f6b93d48eea15a89</string>
-    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyAblMnLEvAayxg1Wrq2lkOAu7UXlRf1cIk</string>
-    <string name="google_storage_bucket" translatable="false">lifeflow-abaa4.firebasestorage.app</string>
-    <string name="project_id" translatable="false">lifeflow-abaa4</string>
-</resources>

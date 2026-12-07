@@ -1,0 +1,4 @@
+# Flutter and Android build outputs
+/.dart_tool/
+/build/
+/android/.kotlin/
