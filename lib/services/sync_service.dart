@@ -26,7 +26,7 @@ class SyncService {
     final user = await auth.user();
     while (true) {
       final pending = await queue.pending(localOwner);
-      if (pending.isEmpty) return;
+      if (pending.isEmpty) break;
       for (final change in pending) {
         final data = change['data'] as String?;
         await api.write(
@@ -39,5 +39,14 @@ class SyncService {
         await queue.acknowledge(change['operation_id'] as String);
       }
     }
+    final database = queue.database;
+    final revision = database.revision;
+    final remoteActivities = await api.read(user, 'activities');
+    await database.replaceFromCloud(
+      owner: localOwner,
+      collection: 'activities',
+      expectedRevision: revision,
+      records: remoteActivities,
+    );
   }
 }

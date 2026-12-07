@@ -8,6 +8,7 @@ class AppDatabase {
   AppDatabase(this.database);
 
   final Database database;
+  int revision = 0;
 
   static Future<AppDatabase> open() async {
     final file = path.join(await getDatabasesPath(), 'lifeflow.db');
@@ -100,6 +101,40 @@ class AppDatabase {
         'data': encoded,
         'created_at': DateTime.now().toUtc().toIso8601String(),
       });
+      revision++;
+    });
+  }
+
+  Future<void> replaceFromCloud({
+    required String owner,
+    required String collection,
+    required int expectedRevision,
+    required List<Map<String, dynamic>> records,
+  }) async {
+    await database.transaction((transaction) async {
+      // Discard a response that was fetched while a local write was committed.
+      if (revision != expectedRevision) return;
+      final key = [owner, collection];
+      final pending = await transaction.query(
+        'pending_changes',
+        where: 'owner = ? AND collection = ?',
+        whereArgs: key,
+        limit: 1,
+      );
+      if (pending.isNotEmpty) return;
+      await transaction.delete(
+        'records',
+        where: 'owner = ? AND collection = ?',
+        whereArgs: key,
+      );
+      for (final record in records) {
+        await transaction.insert('records', {
+          'owner': owner,
+          'collection': collection,
+          'document_id': record['id'],
+          'data': jsonEncode(record),
+        });
+      }
     });
   }
 }

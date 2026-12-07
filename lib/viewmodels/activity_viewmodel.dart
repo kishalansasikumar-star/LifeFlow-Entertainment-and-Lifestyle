@@ -45,6 +45,7 @@ class ActivityViewModel extends ChangeNotifier {
   Future<void> sync() async {
     try {
       await syncService.sync();
+      await load();
       syncMessage = 'Activities synced';
     } catch (_) {
       syncMessage = 'Cloud sync unavailable. Local changes are saved.';
