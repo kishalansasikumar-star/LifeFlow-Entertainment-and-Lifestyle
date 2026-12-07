@@ -284,6 +284,66 @@ void main() {
     expect(tester.getRect(card).right - deleteBounds.right, closeTo(13, 0.01));
   });
 
+  testWidgets('Expense period filters chart totals and records together', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final model = _TestViewModel()..fixtures.clear();
+    final lastMonth = DateTime(now.year, now.month, 0);
+    for (final (id, date, amount) in [
+      ('Today purchase', now, 20),
+      ('Last month purchase', lastMonth, 40),
+      ('Older purchase', DateTime(now.year, now.month - 3), 80),
+    ]) {
+      model.fixtures.add(
+        PlannerRecord(id, RecordType.expense, {
+          'title': id,
+          'date': dateKey(date),
+          'category': 'Food',
+          'amount': amount,
+        }),
+      );
+    }
+    await _openShell(tester, model);
+    await tester.tap(find.text('Expenses'));
+    await tester.pumpAndSettle();
+
+    void checkPeriod(String amount, String count) {
+      expect(find.text(amount), findsWidgets);
+      expect(find.text(count), findsOneWidget);
+    }
+
+    Future<void> select(String from, String to) async {
+      await tester.tap(find.text(from));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(to).last);
+      await tester.pumpAndSettle();
+    }
+
+    final includesLastMonth =
+        dateKey(lastMonth).compareTo(dateKey(weekStart(now))) >= 0;
+    checkPeriod(
+      includesLastMonth ? 'Rs 60.00' : 'Rs 20.00',
+      includesLastMonth ? '2 records' : '1 records',
+    );
+    await select('This Week', 'Today');
+    checkPeriod('Rs 20.00', '1 records');
+    expect(find.text('Older purchase'), findsNothing);
+    expect(find.text('Last month purchase'), findsNothing);
+    await select('Today', 'This Month');
+    checkPeriod('Rs 20.00', '1 records');
+    await select('This Month', 'Last Month');
+    checkPeriod('Rs 40.00', '1 records');
+    await select('Last Month', 'All Time');
+    checkPeriod('Rs 140.00', '3 records');
+    await select('All Time', 'Custom Range');
+    expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Custom Range'), findsOneWidget);
+    checkPeriod('Rs 20.00', '1 records');
+  });
+
   testWidgets('Weekly spending donut updates when expenses change', (
     tester,
   ) async {
@@ -312,7 +372,7 @@ void main() {
     await saveExpense('hobbies', 'Hobbies', 40);
     expect(segments().map((section) => section.value), [60, 40]);
     expect(segments().first.color, isNot(segments().last.color));
-    expect(find.text('Rs 100.00'), findsNWidgets(2));
+    expect(find.text('Rs 100.00'), findsOneWidget);
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('40%'), findsOneWidget);
 
@@ -502,7 +562,7 @@ void main() {
         'Add entertainment plan',
       ),
       ('Habit', ['No habits yet. Add a habit to start.'], 'Add habit'),
-      ('Expenses', ['No expenses yet.'], 'Add expense'),
+      ('Expenses', ['No expenses for this period.'], 'Add expense'),
     ]) {
       await tester.tap(
         find.descendant(
@@ -514,7 +574,11 @@ void main() {
       for (final message in messages) {
         checkMessage(message);
       }
-      expect(find.widgetWithText(FilledButton, action), findsOneWidget);
+      final addButton = find.widgetWithText(FilledButton, action);
+      if (addButton.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(addButton, 180);
+      }
+      expect(addButton, findsOneWidget);
     }
 
     await tester.tap(find.text('Home'));

@@ -10,46 +10,118 @@ import '../../viewmodels/planner_viewmodel.dart';
 import '../../widgets/common/design.dart';
 import '../../widgets/common/record_form.dart';
 
-class ExpenseScreen extends StatelessWidget {
+enum _SpendingPeriod {
+  today('Today'),
+  thisWeek('This Week'),
+  thisMonth('This Month'),
+  lastMonth('Last Month'),
+  allTime('All Time'),
+  custom('Custom Range');
+
+  const _SpendingPeriod(this.label);
+  final String label;
+}
+
+class ExpenseScreen extends StatefulWidget {
   const ExpenseScreen(this.onBack, {super.key});
   final VoidCallback onBack;
 
+  @override
+  State<ExpenseScreen> createState() => _ExpenseScreenState();
+}
+
+class _ExpenseScreenState extends State<ExpenseScreen> {
   static const colors = [
-    primaryBlue,
-    navy,
-    blue,
-    Color(0xFF7B7BFA),
-    Color(0xFFAAA8FF),
-    Color(0xFFDAD9FF),
+    Color(0xFFF59E0B),
+    Color(0xFF4F46E5),
+    Color(0xFF8B5CF6),
+    Color(0xFFEC4899),
+    Color(0xFF10B981),
+    Color(0xFF64748B),
   ];
+
+  _SpendingPeriod period = _SpendingPeriod.thisWeek;
+  DateTimeRange? customRange;
+
+  DateTimeRange? _range(DateTime today) {
+    final monday = weekStart(today);
+    return switch (period) {
+      _SpendingPeriod.today => DateTimeRange(start: today, end: today),
+      _SpendingPeriod.thisWeek => DateTimeRange(
+        start: monday,
+        end: dayAfter(monday, 6),
+      ),
+      _SpendingPeriod.thisMonth => DateTimeRange(
+        start: DateTime(today.year, today.month),
+        end: DateTime(today.year, today.month + 1, 0),
+      ),
+      _SpendingPeriod.lastMonth => DateTimeRange(
+        start: DateTime(today.year, today.month - 1),
+        end: DateTime(today.year, today.month, 0),
+      ),
+      _SpendingPeriod.allTime => null,
+      _SpendingPeriod.custom => customRange,
+    };
+  }
+
+  Future<void> _selectPeriod(_SpendingPeriod? next) async {
+    if (next == null) return;
+    if (next == _SpendingPeriod.custom) {
+      final today = DateUtils.dateOnly(DateTime.now());
+      final range = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2200, 12, 31),
+        initialDateRange:
+            customRange ?? DateTimeRange(start: today, end: today),
+      );
+      if (!mounted || range == null) return;
+      setState(() {
+        customRange = range;
+        period = next;
+      });
+      return;
+    }
+    setState(() => period = next);
+  }
+
+  String _rangeLabel(DateTimeRange? range) {
+    if (range == null) return 'All dates';
+    final fullDate = DateFormat('d MMM yyyy');
+    if (range.start == range.end) return fullDate.format(range.start);
+    final startFormat = range.start.year == range.end.year
+        ? DateFormat('d MMM')
+        : fullDate;
+    return '${startFormat.format(range.start)} – ${fullDate.format(range.end)}';
+  }
 
   @override
   Widget build(BuildContext context) => Consumer<PlannerViewModel>(
     builder: (context, model, _) {
-      final today = DateTime.now();
-      final weekly = model.expensesForWeek(today);
-      final recent = [...model.records(RecordType.expense)]
-        ..sort((a, b) {
-          final byDate = b.date.compareTo(a.date);
-          return byDate == 0 ? b.id.compareTo(a.id) : byDate;
-        });
-      final total = weekly.fold<double>(
-        0,
-        (sum, record) => sum + record.number('amount'),
-      );
-      final todayTotal = weekly
-          .where((item) => item.date == dateKey(today))
-          .fold<double>(0, (sum, record) => sum + record.number('amount'));
-      final byCategory = [
-        for (final category in expenseCategories)
-          weekly
-              .where((item) => item.text('category') == category)
-              .fold<double>(0, (sum, item) => sum + item.number('amount')),
-      ];
-      final monday = weekStart(today);
-      final format = DateFormat('d MMM');
-      final range =
-          '${format.format(monday)}–${format.format(dayAfter(monday, 6))}';
+      final range = _range(DateUtils.dateOnly(DateTime.now()));
+      final firstDate = range == null ? null : dateKey(range.start);
+      final lastDate = range == null ? null : dateKey(range.end);
+      final expenses =
+          model
+              .records(RecordType.expense)
+              .where(
+                (record) =>
+                    firstDate == null ||
+                    (record.date.compareTo(firstDate) >= 0 &&
+                        record.date.compareTo(lastDate!) <= 0),
+              )
+              .toList()
+            ..sort((a, b) {
+              final byDate = b.date.compareTo(a.date);
+              return byDate == 0 ? b.id.compareTo(a.id) : byDate;
+            });
+      final byCategory = List<double>.filled(expenseCategories.length, 0);
+      for (final expense in expenses) {
+        final index = expenseCategories.indexOf(expense.text('category'));
+        byCategory[index < 0 ? expenseCategories.length - 1 : index] += expense
+            .number('amount');
+      }
+      final total = byCategory.fold<double>(0, (sum, amount) => sum + amount);
       void add() => openRecordForm(context, RecordType.expense);
 
       return Column(
@@ -57,7 +129,7 @@ class ExpenseScreen extends StatelessWidget {
           ScreenHeading(
             'Lifestyle expenses',
             'Spend with a little more intention.',
-            onBack: onBack,
+            onBack: widget.onBack,
             onAdd: add,
           ),
           Expanded(
@@ -65,80 +137,19 @@ class ExpenseScreen extends StatelessWidget {
               key: const PageStorageKey('expenses'),
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
               children: [
-                FlowCard(
-                  color: navy,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'THIS WEEK · ${range.toUpperCase()}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 9),
-                      Text(
-                        money(total),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Today  ${money(todayTotal)}',
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          ),
-                          Text(
-                            '${weekly.length} expenses',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+                _periodCard(range),
                 const SizedBox(height: 16),
-                FlowCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SectionHeading('Where it went', ''),
-                      _spendingChart(total, byCategory),
-                      const SizedBox(height: 12),
-                      for (
-                        var index = 0;
-                        index < expenseCategories.length;
-                        index += 2
-                      ) ...[
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _category(index, byCategory[index], total),
-                            const SizedBox(width: 8),
-                            _category(index + 1, byCategory[index + 1], total),
-                          ],
-                        ),
-                        if (index + 2 < expenseCategories.length)
-                          const SizedBox(height: 9),
-                      ],
-                    ],
-                  ),
-                ),
+                const SectionHeading('Where it went', ''),
+                _spendingChart(total, byCategory),
+                const SizedBox(height: 12),
+                for (var index = 0; index < byCategory.length; index++)
+                  if (byCategory[index] > 0)
+                    _category(index, byCategory[index], total),
                 const SizedBox(height: 16),
-                SectionHeading('Recent expenses', '${recent.length} records'),
-                if (recent.isEmpty) const EmptyStateText('No expenses yet.'),
-                for (final expense in recent) ...[
+                SectionHeading('Expense records', '${expenses.length} records'),
+                if (expenses.isEmpty)
+                  const EmptyStateText('No expenses for this period.'),
+                for (final expense in expenses) ...[
                   _ExpenseCard(expense),
                   const SizedBox(height: 14),
                 ],
@@ -150,6 +161,68 @@ class ExpenseScreen extends StatelessWidget {
         ],
       );
     },
+  );
+
+  Widget _periodCard(DateTimeRange? range) => FlowCard(
+    gradient: flowGradient,
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Spending period',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Choose custom date range',
+              onPressed: () => _selectPeriod(_SpendingPeriod.custom),
+              icon: const Icon(
+                Icons.calendar_today_outlined,
+                color: lavender,
+                size: 17,
+              ),
+            ),
+          ],
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            border: Border.all(color: lavender.withValues(alpha: .5)),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<_SpendingPeriod>(
+              value: period,
+              isExpanded: true,
+              dropdownColor: navy,
+              iconEnabledColor: lavender,
+              style: const TextStyle(
+                color: Colors.white,
+                fontFamily: 'Inter',
+                fontSize: 14,
+              ),
+              onChanged: _selectPeriod,
+              items: [
+                for (final option in _SpendingPeriod.values)
+                  DropdownMenuItem(value: option, child: Text(option.label)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _rangeLabel(range),
+          style: const TextStyle(color: lavender, fontSize: 12),
+        ),
+      ],
+    ),
   );
 
   Widget _spendingChart(double total, List<double> amounts) => LayoutBuilder(
@@ -194,13 +267,22 @@ class ExpenseScreen extends StatelessWidget {
                 width: diameter * .58,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(
-                    money(total),
-                    style: const TextStyle(
-                      color: navy,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Total spending',
+                        style: TextStyle(color: muted, fontSize: 11),
+                      ),
+                      Text(
+                        money(total),
+                        style: const TextStyle(
+                          color: navy,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -211,45 +293,40 @@ class ExpenseScreen extends StatelessWidget {
     },
   );
 
-  Widget _category(int index, double amount, double total) => Expanded(
+  Widget _category(int index, double amount, double total) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
     child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          width: 8,
-          height: 8,
-          margin: const EdgeInsets.only(top: 4, right: 6),
+          width: 9,
+          height: 9,
           decoration: BoxDecoration(
             color: colors[index],
             shape: BoxShape.circle,
           ),
         ),
+        const SizedBox(width: 8),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                expenseCategories[index],
-                style: const TextStyle(color: muted, fontSize: 12),
-              ),
-              Wrap(
-                spacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    money(amount),
-                    style: const TextStyle(
-                      color: navy,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    percent(amount, total),
-                    style: const TextStyle(color: muted, fontSize: 12),
-                  ),
-                ],
-              ),
-            ],
+          child: Text(
+            expenseCategories[index],
+            style: const TextStyle(color: ink),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            money(amount),
+            textAlign: TextAlign.end,
+            style: const TextStyle(color: navy, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 38,
+          child: Text(
+            percent(amount, total),
+            textAlign: TextAlign.end,
+            style: const TextStyle(color: muted, fontSize: 12),
           ),
         ),
       ],
