@@ -285,20 +285,26 @@ void main() {
         findsOneWidget,
       );
 
+      expect(find.text('Completed today'), findsNothing);
+      final nextWeek = find.widgetWithIcon(IconButton, Icons.chevron_right);
+      expect(tester.widget<IconButton>(nextWeek).onPressed, isNull);
       await tester.tap(find.byTooltip('Previous habit week'));
       await tester.pumpAndSettle();
       expect(find.text('0% complete'), findsOneWidget);
+      expect(find.text('1 of 1'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Future date')), findsNothing);
+      expect(tester.widget<IconButton>(nextWeek).onPressed, isNotNull);
       await tester.tap(find.byTooltip('Next habit week'));
       await tester.pumpAndSettle();
       expect(
         find.text('${(100 / today.weekday).round()}% complete'),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Next habit week'));
-      await tester.pumpAndSettle();
-      expect(find.text('0% complete'), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp('Future date')), findsNWidgets(7));
+      expect(tester.widget<IconButton>(nextWeek).onPressed, isNull);
+      expect(
+        find.bySemanticsLabel(RegExp('Future date')),
+        findsNWidgets(7 - today.weekday),
+      );
     },
   );
 

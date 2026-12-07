@@ -79,8 +79,11 @@ class _HabitScreenState extends State<HabitScreen> {
                       ),
                       IconButton(
                         tooltip: 'Next habit week',
-                        icon: const Icon(Icons.chevron_right, color: navy),
-                        onPressed: () => setState(() => weekOffset++),
+                        icon: const Icon(Icons.chevron_right),
+                        color: navy,
+                        onPressed: weekOffset < 0
+                            ? () => setState(() => weekOffset++)
+                            : null,
                       ),
                     ],
                   ),
@@ -300,7 +303,7 @@ class _HabitCard extends StatelessWidget {
     final done = model.habitDone(habit, date);
     final scheduled = model.habitScheduled(habit, date);
     return FlowCard(
-      padding: const EdgeInsets.fromLTRB(12, 5, 8, 4),
+      padding: const EdgeInsets.fromLTRB(12, 2, 8, 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -342,14 +345,14 @@ class _HabitCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  done
-                      ? 'Completed today'
-                      : scheduled
-                      ? 'Ready when you are'
-                      : 'Not scheduled today',
-                  style: const TextStyle(color: navy, fontSize: 12),
-                ),
+                child: done
+                    ? const SizedBox.shrink()
+                    : Text(
+                        scheduled
+                            ? 'Ready when you are'
+                            : 'Not scheduled today',
+                        style: const TextStyle(color: navy, fontSize: 12),
+                      ),
               ),
               RecordActions(habit, 'habit'),
             ],
