@@ -19,6 +19,59 @@ import 'package:provider/provider.dart';
 
 void main() {
   testWidgets(
+    'Habit progress excludes future dates and updates with offline completion',
+    (tester) async {
+      final model = _HabitTestViewModel();
+      final today = DateUtils.dateOnly(DateTime.now());
+      await _openShell(tester, model);
+      tester.view.physicalSize = const Size(320, 740);
+      await tester.tap(find.text('Habit'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('0 of 1'), findsOneWidget);
+      expect(find.text('0% complete'), findsOneWidget);
+      expect(find.text('1 habit'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Future date')),
+        findsNWidgets(7 - today.weekday),
+      );
+
+      final complete = find.byTooltip('Complete habit');
+      await tester.drag(
+        find.byKey(const PageStorageKey('habits')),
+        const Offset(0, -220),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(complete);
+      await tester.pumpAndSettle();
+      expect(find.text('Saved on this device. Sync pending.'), findsOneWidget);
+      final habitList = find.byKey(const PageStorageKey('habits'));
+      await tester.drag(habitList, const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 1'), findsOneWidget);
+      expect(
+        find.text('${(100 / today.weekday).round()}% complete'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Previous habit week'));
+      await tester.pumpAndSettle();
+      expect(find.text('0% complete'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Future date')), findsNothing);
+      await tester.tap(find.byTooltip('Next habit week'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('${(100 / today.weekday).round()}% complete'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Next habit week'));
+      await tester.pumpAndSettle();
+      expect(find.text('0% complete'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Future date')), findsNWidgets(7));
+    },
+  );
+
+  testWidgets(
     'Entertainment searches plan names within the selected category',
     (tester) async {
       final model = _TestViewModel();
@@ -969,4 +1022,25 @@ class _TestViewModel extends ChangeNotifier implements PlannerViewModel {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _HabitTestViewModel extends _TestViewModel {
+  String? completedDate;
+
+  @override
+  bool get online => false;
+
+  @override
+  (int, int) habitProgress(DateTime start, int days) =>
+      (completedDate == dateKey(start) ? 1 : 0, 1);
+
+  @override
+  bool habitDone(PlannerRecord habit, DateTime date) =>
+      completedDate == dateKey(date);
+
+  @override
+  Future<void> toggleHabit(PlannerRecord habit, DateTime date) async {
+    completedDate = dateKey(date);
+    notifyListeners();
+  }
 }
