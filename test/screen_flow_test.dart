@@ -18,6 +18,112 @@ import 'package:lifeflow/widgets/custom/flow_navigation.dart';
 import 'package:provider/provider.dart';
 
 void main() {
+  testWidgets('Goal progress validates, completes and reopens the same goal', (
+    tester,
+  ) async {
+    final model = _TestViewModel();
+    final goal = model.records(RecordType.goal).single;
+    await model.save(RecordType.goal, {
+      ...goal.toJson(),
+      'date': dateKey(dayAfter(DateTime.now(), -1)),
+    }, id: goal.id);
+    await model.save(RecordType.goal, {
+      'title': 'Study today',
+      'current': 0.0,
+      'target': 2.0,
+      'unit': 'hours',
+      'date': dateKey(DateTime.now()),
+      'status': 'Active',
+    }, id: 'study-goal');
+
+    await _openShell(tester, model);
+    tester.view.physicalSize = const Size(320, 740);
+    await tester.pumpAndSettle();
+    final dashboard = find.ancestor(
+      of: find.text('Lifestyle Overview'),
+      matching: find.byType(FlowCard),
+    );
+    await tester.tap(
+      find.descendant(of: dashboard, matching: find.text('Personal Goals')),
+    );
+    await tester.pumpAndSettle();
+
+    final overview = find.ancestor(
+      of: find.text('Goals Overview'),
+      matching: find.byType(FlowCard),
+    );
+    expect(
+      find.descendant(of: overview, matching: find.text('0%')),
+      findsOneWidget,
+    );
+    final activeCard = find.ancestor(
+      of: find.text(goal.title),
+      matching: find.byType(FlowCard),
+    );
+    expect(
+      find.descendant(of: activeCard, matching: find.text('Overdue')),
+      findsOneWidget,
+    );
+    expect(find.text('Due today'), findsOneWidget);
+    final update = find.descendant(
+      of: activeCard,
+      matching: find.text('Update progress'),
+    );
+    await tester.ensureVisible(update);
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(find.text('Target: 12 books'), findsOneWidget);
+    final input = find.byType(TextFormField);
+    for (final (value, message) in [
+      ('-1', 'Enter zero or more.'),
+      ('13', 'Progress cannot exceed the target.'),
+    ]) {
+      await tester.enterText(input, value);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+    }
+    await tester.enterText(input, '12');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      model
+          .records(RecordType.goal)
+          .firstWhere((record) => record.id == goal.id)
+          .completed,
+      isTrue,
+    );
+    final goalList = find.byKey(const PageStorageKey('goals'));
+    await tester.drag(goalList, const Offset(0, -450));
+    await tester.pumpAndSettle();
+    expect(find.text('Target achieved'), findsOneWidget);
+    expect(find.text('Overdue'), findsNothing);
+    final completedCard = find.ancestor(
+      of: find.text(goal.title),
+      matching: find.byType(FlowCard),
+    );
+    await tester.tap(
+      find.descendant(of: completedCard, matching: find.byTooltip('Edit goal')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Measurement unit'), findsOneWidget);
+    expect(find.text('Deadline *'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(3), '6');
+    await tester.enterText(find.byType(TextFormField).at(4), 'chapters');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final reopened = model
+        .records(RecordType.goal)
+        .firstWhere((record) => record.id == goal.id);
+    expect(reopened.completed, isFalse);
+    expect(reopened.text('unit'), 'chapters');
+    expect(reopened.date, dateKey(dayAfter(DateTime.now(), -1)));
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 active'), findsOneWidget);
+  });
+
   testWidgets(
     'Habit progress excludes future dates and updates with offline completion',
     (tester) async {
@@ -528,7 +634,9 @@ void main() {
     expect(cardBounds.right, closeTo(buttonBounds.right, 0.01));
   });
 
-  testWidgets('Home has no back arrow and other screens return Home', (tester) async {
+  testWidgets('Home has no back arrow and other screens return Home', (
+    tester,
+  ) async {
     await _openShell(tester, _TestViewModel()..fixtures.clear());
     final home = find.byKey(const PageStorageKey('dashboard'));
     final back = find.widgetWithIcon(IconButton, Icons.arrow_back);

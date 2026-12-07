@@ -16,6 +16,24 @@ const recordNames = {
   RecordType.goal: 'personal goal',
 };
 
+Map<String, dynamic> goalProgressFields(
+  double current,
+  double target,
+  PlannerRecord? previous,
+) {
+  final completed = current == target;
+  final previousReached = previous?.text('reached') ?? '';
+  return {
+    'current': current,
+    'status': completed ? 'Completed' : 'Active',
+    'reached': !completed
+        ? ''
+        : previous?.completed == true && previousReached.isNotEmpty
+        ? previousReached
+        : dateKey(DateTime.now()),
+  };
+}
+
 class RecordActions extends StatelessWidget {
   const RecordActions(this.record, this.label, {super.key});
 
@@ -155,6 +173,7 @@ class _RecordFormState extends State<RecordForm> {
   late final TextEditingController notes;
   late final TextEditingController target;
   late final TextEditingController current;
+  late final TextEditingController unit;
   late DateTime date;
   late String start;
   late String end;
@@ -178,6 +197,7 @@ class _RecordFormState extends State<RecordForm> {
     current = TextEditingController(
       text: record == null ? '' : record!.number('current').toString(),
     );
+    unit = TextEditingController(text: record?.text('unit'));
     date =
         DateTime.tryParse(record?.date ?? '') ??
         widget.initialDate ??
@@ -207,8 +227,7 @@ class _RecordFormState extends State<RecordForm> {
     if (type == RecordType.expense)
       return record!.number('amount').toStringAsFixed(2);
     if (type == RecordType.goal) {
-      return '${record!.number('target').toString()} ${record!.text('unit')}'
-          .trim();
+      return record!.number('target').toString();
     }
     return '';
   }
@@ -219,6 +238,7 @@ class _RecordFormState extends State<RecordForm> {
     notes.dispose();
     target.dispose();
     current.dispose();
+    unit.dispose();
     super.dispose();
   }
 
@@ -298,8 +318,7 @@ class _RecordFormState extends State<RecordForm> {
 
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
-    final targetParts = target.text.trim().split(RegExp(r'\s+'));
-    final goalNumber = double.tryParse(targetParts.first);
+    final goalNumber = double.tryParse(target.text.trim());
     final progress = double.tryParse(current.text.trim());
     if (type == RecordType.activity && end.compareTo(start) <= 0) {
       setState(() => error = 'End time must be later than start time.');
@@ -338,14 +357,8 @@ class _RecordFormState extends State<RecordForm> {
       case RecordType.goal:
         fields.addAll({
           'target': goalNumber!,
-          'current': progress!,
-          'unit': targetParts.skip(1).join(' '),
-          'status': progress == goalNumber ? 'Completed' : 'Active',
-          'reached': progress == goalNumber
-              ? (record?.completed == true
-                    ? record!.text('reached')
-                    : dateKey(DateTime.now()))
-              : '',
+          'unit': unit.text.trim(),
+          ...goalProgressFields(progress!, goalNumber, record),
         });
       case RecordType.completion:
         return;
@@ -583,9 +596,9 @@ class _RecordFormState extends State<RecordForm> {
             input(
               'Target value *',
               target,
-              hint: '100 km',
-              validator: (value) =>
-                  validNumber(value?.trim().split(RegExp(r'\s+')).first),
+              hint: '10',
+              keyboard: numeric,
+              validator: validNumber,
             ),
             input(
               'Current progress *',
@@ -594,6 +607,7 @@ class _RecordFormState extends State<RecordForm> {
               validator: (value) => validNumber(value, allowZero: true),
             ),
           ),
+          input('Measurement unit', unit, hint: 'e.g. books, hours or Rs'),
           pickDate('Deadline *'),
         ];
       case RecordType.completion:
