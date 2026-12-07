@@ -101,12 +101,10 @@ class FirestoreApiService {
     final records = <Map<String, dynamic>>[];
     String? pageToken;
     do {
-      final uri = _uri(user, collection).replace(
-        queryParameters: {
-          'pageSize': '100',
-          'pageToken': ?pageToken,
-        },
-      );
+      final uri = _uri(
+        user,
+        collection,
+      ).replace(queryParameters: {'pageSize': '100', 'pageToken': ?pageToken});
       final response = await _send(user, 'GET', uri);
       _check(response);
       // Decode the entire result before saving it locally.
@@ -161,4 +159,3 @@ class FirestoreApiService {
     );
   }
 }
-
