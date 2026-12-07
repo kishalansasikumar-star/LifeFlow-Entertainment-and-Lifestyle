@@ -139,7 +139,7 @@ class DashboardScreen extends StatelessWidget {
                 ]),
                 const SizedBox(height: 24),
                 SectionHeading(
-                  'Up Next',
+                  'Upcoming Activities',
                   'See planner',
                   onTap: () => openTab(1),
                 ),
