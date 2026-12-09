@@ -116,8 +116,9 @@ class PlannerViewModel extends ChangeNotifier {
   }
 
   bool habitScheduled(PlannerRecord habit, DateTime date) {
-    if (habit.date.isNotEmpty && dateKey(date).compareTo(habit.date) < 0)
+    if (habit.date.isNotEmpty && dateKey(date).compareTo(habit.date) < 0) {
       return false;
+    }
     final frequency = habit.text('frequency');
     if (frequency == 'Weekdays') return date.weekday <= 5;
     if (frequency == 'Monday, Wednesday, Friday') {

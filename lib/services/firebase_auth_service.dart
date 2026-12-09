@@ -9,15 +9,17 @@ class FirebaseAuthService {
     if (existing != null) return existing;
     final credential = await auth.signInAnonymously();
     final account = credential.user;
-    if (account == null)
+    if (account == null) {
       throw StateError('Firebase sign-in did not return an account.');
+    }
     return account;
   }
 
   Future<String> token(User account, {bool refresh = false}) async {
     final token = await account.getIdToken(refresh);
-    if (token == null || token.isEmpty)
+    if (token == null || token.isEmpty) {
       throw StateError('Missing Firebase ID token.');
+    }
     return token;
   }
 }

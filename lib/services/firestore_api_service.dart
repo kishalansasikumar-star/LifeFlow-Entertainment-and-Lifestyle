@@ -71,7 +71,7 @@ class FirestoreApiService {
           type,
           query: {
             'pageSize': '100',
-            if (nextPage != null) 'pageToken': nextPage,
+            'pageToken': ?nextPage,
           },
         ),
       );
@@ -94,8 +94,9 @@ class FirestoreApiService {
                   int.parse(data['integerValue'].toString()),
                 );
               }
-              if (data.containsKey('doubleValue'))
+              if (data.containsKey('doubleValue')) {
                 return MapEntry(key, data['doubleValue']);
+              }
               return MapEntry(key, data['stringValue'] as String);
             }),
           ),
@@ -118,8 +119,9 @@ class FirestoreApiService {
 
     final body = jsonEncode({
       'fields': record.toJson().map((key, value) {
-        if (value is int)
+        if (value is int) {
           return MapEntry(key, {'integerValue': value.toString()});
+        }
         if (value is double) return MapEntry(key, {'doubleValue': value});
         return MapEntry(key, {'stringValue': value.toString()});
       }),

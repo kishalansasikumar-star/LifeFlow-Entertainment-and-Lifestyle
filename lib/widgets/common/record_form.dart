@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -228,8 +229,9 @@ class _RecordFormState extends State<RecordForm> {
 
   String _targetText() {
     if (type == RecordType.habit) return record!.text('target');
-    if (type == RecordType.expense)
+    if (type == RecordType.expense) {
       return record!.number('amount').toStringAsFixed(2);
+    }
     if (type == RecordType.goal) {
       return record!.number('target').toString();
     }

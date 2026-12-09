@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -31,8 +32,9 @@ class _LifeFlowAppState extends State<LifeFlowApp> {
   late Future<PlannerViewModel> startup = _open();
 
   Future<PlannerViewModel> _open() async {
-    if (Firebase.apps.isEmpty)
+    if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(options: firebaseOptions);
+    }
     final database = await AppDatabase.open();
     final auth = FirebaseAuthService(FirebaseAuth.instance);
     final model = PlannerViewModel(
