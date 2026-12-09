@@ -459,21 +459,18 @@ class _ActivityCard extends StatelessWidget {
 
   Future<void> toggle(BuildContext context) async {
     final model = Provider.of<PlannerViewModel>(context, listen: false);
+    final feedback = context.read<FeedbackController>();
     try {
       await model.save(RecordType.activity, {
         ...activity.toJson(),
         'status': activity.completed ? 'Pending' : 'Completed',
       }, id: activity.id);
-      if (context.mounted)
-        showFeedback(
-          context,
-          model.online
-              ? 'Activity updated.'
-              : 'Saved on this device. Sync pending.',
-        );
+      feedback.show(FeedbackKind.updated, offline: !model.online);
     } catch (_) {
-      if (context.mounted)
-        showFeedback(context, 'Could not update the activity.', error: true);
+      feedback.show(
+        FeedbackKind.error,
+        text: 'Failed to update. Please try again.',
+      );
     }
   }
 

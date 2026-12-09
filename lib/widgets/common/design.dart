@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../utils/app_colors.dart';
 
@@ -21,44 +24,49 @@ class ScreenHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 15, 20, 24),
-        child: Row(
-          children: [
-            if (onBack != null) ...[
-              RoundAction(Icons.arrow_back, 'Back', onBack!),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  InkWell(
-                    onTap: onTitleTap,
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -.55,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(color: muted, fontSize: 14),
-                  ),
+    return Column(
+      children: [
+        Material(
+          color: Colors.white,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 15, 20, 24),
+            child: Row(
+              children: [
+                if (onBack != null) ...[
+                  RoundAction(Icons.arrow_back, 'Back', onBack!),
+                  const SizedBox(width: 12),
                 ],
-              ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: onTitleTap,
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.55,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(color: muted, fontSize: 14),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onAdd != null) RoundAction(Icons.add, 'Add', onAdd!),
+                ?trailing,
+              ],
             ),
-            if (onAdd != null) RoundAction(Icons.add, 'Add', onAdd!),
-            ?trailing,
-          ],
+          ),
         ),
-      ),
+        const FeedbackSlot(padding: EdgeInsets.fromLTRB(20, 0, 20, 8)),
+      ],
     );
   }
 }
@@ -283,22 +291,94 @@ Widget smallText(String text) =>
 
 const flowGradient = LinearGradient(colors: [primaryBlue, navy]);
 
-void showFeedback(BuildContext context, String message, {bool error = false}) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        backgroundColor: error ? danger : navy,
-        content: Row(
-          children: [
-            Icon(
-              error ? Icons.error_outline : Icons.check_circle_outline,
-              color: Colors.white,
+enum FeedbackKind {
+  saved('Saved successfully', Color(0xFF187044), Icons.check_circle_outline),
+  updated('Updated successfully', Color(0xFF25489F), Icons.edit_outlined),
+  deleted('Deleted successfully', danger, Icons.delete_outline),
+  error('', danger, Icons.error_outline),
+  information('', navy, Icons.info_outline);
+
+  const FeedbackKind(this.message, this.color, this.icon);
+  final String message;
+  final Color color;
+  final IconData icon;
+}
+
+class FeedbackController extends ChangeNotifier {
+  Timer? _timer;
+  bool _disposed = false;
+  FeedbackKind? kind;
+  String message = '';
+
+  void show(FeedbackKind type, {String? text, bool offline = false}) {
+    if (_disposed) return;
+    _timer?.cancel();
+    kind = type;
+    message =
+        text ?? (offline ? '${type.message} · Sync pending' : type.message);
+    notifyListeners();
+    _timer = Timer(const Duration(seconds: 4), () {
+      kind = null;
+      notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}
+
+Widget feedbackScope(Widget child) =>
+    ChangeNotifierProvider(create: (_) => FeedbackController(), child: child);
+
+class FeedbackSlot extends StatelessWidget {
+  const FeedbackSlot({
+    super.key,
+    this.padding = EdgeInsets.zero,
+    this.reveal = false,
+  });
+  final EdgeInsets padding;
+  final bool reveal;
+
+  @override
+  Widget build(BuildContext context) {
+    final feedback = context.watch<FeedbackController?>();
+    final kind = feedback?.kind;
+    if (kind == null) return const SizedBox.shrink();
+    if (reveal) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) Scrollable.ensureVisible(context);
+      });
+    }
+    return Padding(
+      padding: padding,
+      child: Semantics(
+        liveRegion: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: kind.color,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              children: [
+                Icon(kind.icon, color: Colors.white, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    feedback!.message,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(message)),
-          ],
+          ),
         ),
       ),
     );
+  }
 }

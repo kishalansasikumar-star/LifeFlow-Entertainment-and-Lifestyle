@@ -282,18 +282,15 @@ class _HabitCard extends StatelessWidget {
   final DateTime date;
 
   Future<void> toggle(BuildContext context, PlannerViewModel model) async {
+    final feedback = context.read<FeedbackController>();
     try {
       await model.toggleHabit(habit, date);
-      if (context.mounted)
-        showFeedback(
-          context,
-          model.online
-              ? 'Habit updated.'
-              : 'Saved on this device. Sync pending.',
-        );
+      feedback.show(FeedbackKind.updated, offline: !model.online);
     } catch (_) {
-      if (context.mounted)
-        showFeedback(context, 'Could not update the habit.', error: true);
+      feedback.show(
+        FeedbackKind.error,
+        text: 'Failed to update. Please try again.',
+      );
     }
   }
 

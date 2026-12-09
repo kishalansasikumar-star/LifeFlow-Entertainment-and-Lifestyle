@@ -226,9 +226,16 @@ class DashboardScreen extends StatelessWidget {
     if (name != null) {
       try {
         await model.setDisplayName(name);
+        if (context.mounted) {
+          context.read<FeedbackController>().show(FeedbackKind.updated);
+        }
       } catch (_) {
-        if (context.mounted)
-          showFeedback(context, 'Could not save the name.', error: true);
+        if (context.mounted) {
+          context.read<FeedbackController>().show(
+            FeedbackKind.error,
+            text: 'Failed to update. Please try again.',
+          );
+        }
       }
     }
   }

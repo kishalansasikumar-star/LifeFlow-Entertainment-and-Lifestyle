@@ -292,22 +292,19 @@ class _PlanCardState extends State<_PlanCard> {
   Future<void> _toggle() async {
     final plan = widget.plan;
     final model = context.read<PlannerViewModel>();
-    final messenger = ScaffoldMessenger.of(context);
+    final feedback = context.read<FeedbackController>();
     setState(() => saving = true);
     try {
       await model.save(RecordType.entertainment, {
         ...plan.toJson(),
         'status': plan.completed ? 'Upcoming' : 'Completed',
       }, id: plan.id);
-      if (!model.online && messenger.mounted) {
-        messenger.showSnackBar(
-          const SnackBar(content: Text('Saved on this device. Sync pending.')),
-        );
-      }
+      feedback.show(FeedbackKind.updated, offline: !model.online);
     } catch (_) {
-      if (mounted) {
-        showFeedback(context, 'Could not update the plan.', error: true);
-      }
+      feedback.show(
+        FeedbackKind.error,
+        text: 'Failed to update. Please try again.',
+      );
     } finally {
       if (mounted) setState(() => saving = false);
     }

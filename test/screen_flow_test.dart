@@ -36,6 +36,22 @@ void main() {
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
+      final saved = find.text('Saved successfully');
+      expect(saved, findsOneWidget);
+      expect(
+        tester.getTopLeft(saved).dy,
+        greaterThan(
+          tester.getBottomLeft(find.text('Make time for what you love.')).dy,
+        ),
+      );
+      expect(
+        tester.getBottomLeft(saved).dy,
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const PageStorageKey('entertainment')))
+              .dy,
+        ),
+      );
       expect(find.text('New show'), findsOneWidget);
       final id = model.records(RecordType.entertainment).single.id;
 
@@ -47,6 +63,8 @@ void main() {
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
+      expect(find.text('Updated successfully'), findsOneWidget);
+      expect(saved, findsNothing);
       expect(find.text('Edited show'), findsOneWidget);
       expect(model.records(RecordType.entertainment).single.id, id);
 
@@ -57,6 +75,10 @@ void main() {
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       expect(model.records(RecordType.entertainment), isEmpty);
+      expect(find.text('Deleted successfully'), findsOneWidget);
+      expect(find.text('Updated successfully'), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('Deleted successfully'), findsNothing);
       expect(find.text('No upcoming plans.'), findsOneWidget);
     },
   );
@@ -275,7 +297,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(complete);
       await tester.pumpAndSettle();
-      expect(find.text('Saved on this device. Sync pending.'), findsOneWidget);
+      expect(find.text('Updated successfully · Sync pending'), findsOneWidget);
       final habitList = find.byKey(const PageStorageKey('habits'));
       await tester.drag(habitList, const Offset(0, 500));
       await tester.pumpAndSettle();

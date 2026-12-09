@@ -167,15 +167,19 @@ class _GoalCard extends StatelessWidget {
   const _GoalCard(this.goal);
   final PlannerRecord goal;
 
-  void _updateProgress(BuildContext context) {
+  Future<void> _updateProgress(BuildContext context) async {
     final model = context.read<PlannerViewModel>();
-    showModalBottomSheet<void>(
+    final feedback = context.read<FeedbackController>();
+    final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.white,
-      builder: (_) => _GoalProgressSheet(goal, model),
+      builder: (_) => feedbackScope(_GoalProgressSheet(goal, model)),
     );
+    if (saved == true) {
+      feedback.show(FeedbackKind.updated, offline: !model.online);
+    }
   }
 
   @override
@@ -318,7 +322,6 @@ class _GoalProgressSheetState extends State<_GoalProgressSheet> {
     text: widget.goal.number('current').toString(),
   );
   bool saving = false;
-  String? saveError;
 
   @override
   void dispose() {
@@ -330,10 +333,9 @@ class _GoalProgressSheetState extends State<_GoalProgressSheet> {
     if (saving || !formKey.currentState!.validate()) return;
     final goal = widget.goal;
     final target = goal.number('target');
-    final messenger = ScaffoldMessenger.of(context);
+    final feedback = context.read<FeedbackController>();
     setState(() {
       saving = true;
-      saveError = null;
     });
     try {
       await widget.model.save(RecordType.goal, {
@@ -341,22 +343,14 @@ class _GoalProgressSheetState extends State<_GoalProgressSheet> {
         ...goalProgressFields(double.parse(progress.text.trim()), target, goal),
       }, id: goal.id);
       if (!mounted) return;
-      Navigator.pop(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.model.online
-                ? 'Progress saved.'
-                : 'Saved on this device. Sync pending.',
-          ),
-        ),
-      );
+      Navigator.pop(context, true);
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        saving = false;
-        saveError = 'Could not save progress. Please try again.';
-      });
+      setState(() => saving = false);
+      feedback.show(
+        FeedbackKind.error,
+        text: 'Failed to update. Please try again.',
+      );
     }
   }
 
@@ -384,6 +378,10 @@ class _GoalProgressSheetState extends State<_GoalProgressSheet> {
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
+                const FeedbackSlot(
+                  padding: EdgeInsets.only(bottom: 8),
+                  reveal: true,
+                ),
                 flowTitle(goal.title),
                 const SizedBox(height: 4),
                 smallText(
@@ -411,8 +409,6 @@ class _GoalProgressSheetState extends State<_GoalProgressSheet> {
                     return null;
                   },
                 ),
-                if (saveError != null)
-                  Text(saveError!, style: const TextStyle(color: danger)),
                 const SizedBox(height: 14),
                 Row(
                   children: [

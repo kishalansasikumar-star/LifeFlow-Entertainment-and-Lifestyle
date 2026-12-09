@@ -42,9 +42,11 @@ class _LifeFlowShellState extends State<LifeFlowShell> {
           child: Scaffold(
             body: SafeArea(
               bottom: false,
-              child: goals
-                  ? GoalsScreen(() => Navigator.pop(routeContext))
-                  : CalendarScreen(() => Navigator.pop(routeContext)),
+              child: feedbackScope(
+                goals
+                    ? GoalsScreen(() => Navigator.pop(routeContext))
+                    : CalendarScreen(() => Navigator.pop(routeContext)),
+              ),
             ),
             bottomNavigationBar: FlowNavigation(
               0,
@@ -76,17 +78,21 @@ class _LifeFlowShellState extends State<LifeFlowShell> {
       child: IndexedStack(
         index: selected,
         children: [
-          DashboardScreen(
-            openTab: select,
-            openEntertainment: openAllEntertainment,
-            openGoals: () => openHomeShortcut(goals: true),
-            openCalendar: () => openHomeShortcut(goals: false),
-            openSync: openSync,
+          feedbackScope(
+            DashboardScreen(
+              openTab: select,
+              openEntertainment: openAllEntertainment,
+              openGoals: () => openHomeShortcut(goals: true),
+              openCalendar: () => openHomeShortcut(goals: false),
+              openSync: openSync,
+            ),
           ),
-          DailyPlannerScreen(goHome),
-          EntertainmentScreen(goHome, key: ValueKey(entertainmentVisit)),
-          HabitScreen(goHome),
-          ExpenseScreen(goHome),
+          feedbackScope(DailyPlannerScreen(goHome)),
+          feedbackScope(
+            EntertainmentScreen(goHome, key: ValueKey(entertainmentVisit)),
+          ),
+          feedbackScope(HabitScreen(goHome)),
+          feedbackScope(ExpenseScreen(goHome)),
         ],
       ),
     ),

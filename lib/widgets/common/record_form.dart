@@ -72,7 +72,8 @@ Future<void> openRecordForm(
   PlannerRecord? record,
 }) async {
   final model = Provider.of<PlannerViewModel>(context, listen: false);
-  await showModalBottomSheet<void>(
+  final feedback = context.read<FeedbackController>();
+  final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -80,9 +81,15 @@ Future<void> openRecordForm(
     barrierColor: navy.withValues(alpha: .34),
     builder: (_) => ChangeNotifierProvider.value(
       value: model,
-      child: RecordForm(type, record, date),
+      child: feedbackScope(RecordForm(type, record, date)),
     ),
   );
+  if (saved == true) {
+    feedback.show(
+      record == null ? FeedbackKind.saved : FeedbackKind.updated,
+      offline: !model.online,
+    );
+  }
 }
 
 Future<void> confirmRecordDelete(
@@ -142,18 +149,15 @@ Future<void> confirmRecordDelete(
   );
   if (accepted != true || !context.mounted) return;
   final model = Provider.of<PlannerViewModel>(context, listen: false);
+  final feedback = context.read<FeedbackController>();
   try {
     await model.delete(record);
-    if (context.mounted)
-      showFeedback(
-        context,
-        model.online
-            ? 'Record deleted.'
-            : 'Deleted on this device. Sync pending.',
-      );
+    feedback.show(FeedbackKind.deleted, offline: !model.online);
   } catch (_) {
-    if (context.mounted)
-      showFeedback(context, 'Could not delete the record.', error: true);
+    feedback.show(
+      FeedbackKind.error,
+      text: 'Failed to delete. Please try again.',
+    );
   }
 }
 
@@ -317,7 +321,7 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> save() async {
-    if (!formKey.currentState!.validate()) return;
+    if (saving || !formKey.currentState!.validate()) return;
     final goalNumber = double.tryParse(target.text.trim());
     final progress = double.tryParse(current.text.trim());
     if (type == RecordType.activity && end.compareTo(start) <= 0) {
@@ -365,7 +369,7 @@ class _RecordFormState extends State<RecordForm> {
     }
 
     final model = Provider.of<PlannerViewModel>(context, listen: false);
-    final messenger = ScaffoldMessenger.of(context);
+    final feedback = context.read<FeedbackController>();
     setState(() {
       saving = true;
       error = null;
@@ -373,20 +377,16 @@ class _RecordFormState extends State<RecordForm> {
     try {
       await model.save(type, fields, id: record?.id);
       if (!mounted) return;
-      Navigator.pop(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            model.online ? 'Saved.' : 'Saved on this device. Sync pending.',
-          ),
-        ),
-      );
+      Navigator.pop(context, true);
     } catch (_) {
-      if (mounted)
-        setState(() {
-          saving = false;
-          error = 'Could not save. Please try again.';
-        });
+      if (!mounted) return;
+      setState(() => saving = false);
+      feedback.show(
+        FeedbackKind.error,
+        text: record == null
+            ? 'Failed to save. Please try again.'
+            : 'Failed to update. Please try again.',
+      );
     }
   }
 
@@ -655,6 +655,10 @@ class _RecordFormState extends State<RecordForm> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                const FeedbackSlot(
+                  padding: EdgeInsets.only(bottom: 8),
+                  reveal: true,
+                ),
                 input(
                   '$label *',
                   name,
