@@ -287,10 +287,7 @@ class _HabitCard extends StatelessWidget {
       await model.toggleHabit(habit, date);
       feedback.show(FeedbackKind.updated, offline: !model.online);
     } catch (_) {
-      feedback.show(
-        FeedbackKind.error,
-        text: 'Failed to update. Please try again.',
-      );
+      feedback.show(FeedbackKind.error, text: updateFailedMessage);
     }
   }
 

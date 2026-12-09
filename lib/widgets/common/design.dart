@@ -291,6 +291,53 @@ Widget smallText(String text) =>
 
 const flowGradient = LinearGradient(colors: [primaryBlue, navy]);
 
+class OverviewCountTile extends StatelessWidget {
+  const OverviewCountTile(
+    this.label,
+    this.count, {
+    super.key,
+    required this.height,
+  });
+
+  final String label;
+  final int count;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: height,
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          '$count',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        SizedBox(
+          height: 15,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: const TextStyle(color: lavender, fontSize: 11),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+const updateFailedMessage = 'Failed to update. Please try again.';
+
 enum FeedbackKind {
   saved('Saved successfully', Color(0xFF187044), Icons.check_circle_outline),
   updated('Updated successfully', Color(0xFF25489F), Icons.edit_outlined),

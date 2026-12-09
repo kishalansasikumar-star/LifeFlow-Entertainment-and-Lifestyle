@@ -233,7 +233,7 @@ class DashboardScreen extends StatelessWidget {
         if (context.mounted) {
           context.read<FeedbackController>().show(
             FeedbackKind.error,
-            text: 'Failed to update. Please try again.',
+            text: updateFailedMessage,
           );
         }
       }

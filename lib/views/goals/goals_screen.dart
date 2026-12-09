@@ -97,11 +97,15 @@ class _GoalsOverview extends StatelessWidget {
         const SizedBox(height: 9),
         Row(
           children: [
-            Expanded(child: _total('Total goals', total)),
+            Expanded(
+              child: OverviewCountTile('Total goals', total, height: 54),
+            ),
             const SizedBox(width: 6),
-            Expanded(child: _total('Active', active)),
+            Expanded(child: OverviewCountTile('Active', active, height: 54)),
             const SizedBox(width: 6),
-            Expanded(child: _total('Completed', completed)),
+            Expanded(
+              child: OverviewCountTile('Completed', completed, height: 54),
+            ),
           ],
         ),
         const SizedBox(height: 9),
@@ -126,37 +130,6 @@ class _GoalsOverview extends StatelessWidget {
         FlowProgress(
           fraction(completed, total),
           color: const Color(0xFFBEBEFF),
-        ),
-      ],
-    ),
-  );
-
-  Widget _total(String label, int count) => Container(
-    height: 54,
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: .09),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          '$count',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        SizedBox(
-          height: 15,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              style: const TextStyle(color: lavender, fontSize: 11),
-            ),
-          ),
         ),
       ],
     ),
@@ -347,10 +320,7 @@ class _GoalProgressSheetState extends State<_GoalProgressSheet> {
     } catch (_) {
       if (!mounted) return;
       setState(() => saving = false);
-      feedback.show(
-        FeedbackKind.error,
-        text: 'Failed to update. Please try again.',
-      );
+      feedback.show(FeedbackKind.error, text: updateFailedMessage);
     }
   }
 

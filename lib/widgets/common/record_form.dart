@@ -385,7 +385,7 @@ class _RecordFormState extends State<RecordForm> {
         FeedbackKind.error,
         text: record == null
             ? 'Failed to save. Please try again.'
-            : 'Failed to update. Please try again.',
+            : updateFailedMessage,
       );
     }
   }

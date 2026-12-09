@@ -187,43 +187,22 @@ class _EntertainmentOverview extends StatelessWidget {
         const SizedBox(height: 9),
         Row(
           children: [
-            Expanded(child: _count('Total plans', total)),
-            const SizedBox(width: 6),
-            Expanded(child: _count('Upcoming', total - completed)),
-            const SizedBox(width: 6),
-            Expanded(child: _count('Completed', completed)),
-          ],
-        ),
-      ],
-    ),
-  );
-
-  Widget _count(String label, int value) => Container(
-    height: 52,
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: .09),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          '$value',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        SizedBox(
-          height: 15,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              style: const TextStyle(color: lavender, fontSize: 11),
+            Expanded(
+              child: OverviewCountTile('Total plans', total, height: 52),
             ),
-          ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: OverviewCountTile(
+                'Upcoming',
+                total - completed,
+                height: 52,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: OverviewCountTile('Completed', completed, height: 52),
+            ),
+          ],
         ),
       ],
     ),
@@ -301,10 +280,7 @@ class _PlanCardState extends State<_PlanCard> {
       }, id: plan.id);
       feedback.show(FeedbackKind.updated, offline: !model.online);
     } catch (_) {
-      feedback.show(
-        FeedbackKind.error,
-        text: 'Failed to update. Please try again.',
-      );
+      feedback.show(FeedbackKind.error, text: updateFailedMessage);
     } finally {
       if (mounted) setState(() => saving = false);
     }
