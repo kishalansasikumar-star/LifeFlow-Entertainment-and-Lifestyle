@@ -313,11 +313,39 @@ void main() {
       await tester.tap(find.byTooltip('Previous habit week'));
       await tester.pumpAndSettle();
       expect(find.text('0% complete'), findsOneWidget);
-      expect(find.text('1 of 1'), findsOneWidget);
+      expect(find.text('0 of 1'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Future date')), findsNothing);
       expect(tester.widget<IconButton>(nextWeek).onPressed, isNotNull);
+
+      final previousSunday = dayAfter(weekStart(today), -1);
+      final sundayLabel = DateFormat('EEEE, d MMMM').format(previousSunday);
+      final sunday = find.bySemanticsLabel(
+        RegExp('^${RegExp.escape(sundayLabel)},'),
+      );
+      await tester.ensureVisible(sunday);
+      await tester.tap(sunday);
+      await tester.pumpAndSettle();
+      await tester.drag(habitList, const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Habit progress for ${DateFormat('d MMMM yyyy').format(previousSunday)}',
+        ),
+        findsOneWidget,
+      );
+      await tester.drag(habitList, const Offset(0, -220));
+      await tester.pumpAndSettle();
+      await tester.tap(complete);
+      await tester.pumpAndSettle();
+      expect(model.completedDates, {dateKey(today), dateKey(previousSunday)});
+      await tester.drag(habitList, const Offset(0, 500));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Next habit week'));
       await tester.pumpAndSettle();
+      await tester.drag(habitList, const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(find.text('Today’s habit progress'), findsOneWidget);
+      expect(find.text('1 of 1'), findsOneWidget);
       expect(
         find.text('${(100 / today.weekday).round()}% complete'),
         findsOneWidget,
@@ -1338,22 +1366,25 @@ class _TestViewModel extends ChangeNotifier implements PlannerViewModel {
 }
 
 class _HabitTestViewModel extends _TestViewModel {
-  String? completedDate;
+  final completedDates = <String>{};
 
   @override
   bool get online => false;
 
   @override
   (int, int) habitProgress(DateTime start, int days) =>
-      (completedDate == dateKey(start) ? 1 : 0, 1);
+      (completedDates.contains(dateKey(start)) ? 1 : 0, 1);
 
   @override
   bool habitDone(PlannerRecord habit, DateTime date) =>
-      completedDate == dateKey(date);
+      completedDates.contains(dateKey(date));
 
   @override
   Future<void> toggleHabit(PlannerRecord habit, DateTime date) async {
-    completedDate = dateKey(date);
+    final key = dateKey(date);
+    if (!completedDates.remove(key)) {
+      completedDates.add(key);
+    }
     notifyListeners();
   }
 }

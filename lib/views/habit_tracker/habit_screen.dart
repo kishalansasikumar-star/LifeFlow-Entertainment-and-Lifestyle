@@ -18,15 +18,22 @@ class HabitScreen extends StatefulWidget {
 }
 
 class _HabitScreenState extends State<HabitScreen> {
-  int weekOffset = 0;
+  DateTime? selectedDate;
+
+  void changeWeek(DateTime date, DateTime today, int direction) {
+    final nextDate = dayAfter(date, direction * 7);
+    setState(() => selectedDate = nextDate.isAfter(today) ? today : nextDate);
+  }
 
   @override
   Widget build(BuildContext context) => Consumer<PlannerViewModel>(
     builder: (context, model, _) {
       final today = DateUtils.dateOnly(DateTime.now());
       final habits = model.records(RecordType.habit);
-      final daily = model.habitProgress(today, 1);
-      final week = dayAfter(weekStart(today), weekOffset * 7);
+      final date = selectedDate ?? today;
+      final isToday = DateUtils.isSameDay(date, today);
+      final daily = model.habitProgress(date, 1);
+      final week = weekStart(date);
       final days = [
         for (var index = 0; index < 7; index++) dayAfter(week, index),
       ];
@@ -50,7 +57,12 @@ class _HabitScreenState extends State<HabitScreen> {
               key: const PageStorageKey('habits'),
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
               children: [
-                _TodayProgress(daily),
+                _DayProgress(
+                  isToday
+                      ? 'Today’s habit progress'
+                      : 'Habit progress for ${DateFormat('d MMMM yyyy').format(date)}',
+                  daily,
+                ),
                 const SizedBox(height: 16),
                 SectionHeading(
                   'Weekly progress',
@@ -64,7 +76,7 @@ class _HabitScreenState extends State<HabitScreen> {
                       IconButton(
                         tooltip: 'Previous habit week',
                         icon: const Icon(Icons.chevron_left, color: navy),
-                        onPressed: () => setState(() => weekOffset--),
+                        onPressed: () => changeWeek(date, today, -1),
                       ),
                       Expanded(
                         child: Text(
@@ -81,8 +93,8 @@ class _HabitScreenState extends State<HabitScreen> {
                         tooltip: 'Next habit week',
                         icon: const Icon(Icons.chevron_right),
                         color: navy,
-                        onPressed: weekOffset < 0
-                            ? () => setState(() => weekOffset++)
+                        onPressed: week.isBefore(weekStart(today))
+                            ? () => changeWeek(date, today, 1)
                             : null,
                       ),
                     ],
@@ -94,7 +106,16 @@ class _HabitScreenState extends State<HabitScreen> {
                   children: [
                     for (var index = 0; index < days.length; index++)
                       Expanded(
-                        child: _WeekBar(days[index], today, progress[index]),
+                        child: _WeekBar(
+                          days[index],
+                          today,
+                          progress[index],
+                          selected: DateUtils.isSameDay(days[index], date),
+                          onSelect: days[index].isAfter(today)
+                              ? null
+                              : () =>
+                                    setState(() => selectedDate = days[index]),
+                        ),
                       ),
                   ],
                 ),
@@ -106,7 +127,7 @@ class _HabitScreenState extends State<HabitScreen> {
                 if (habits.isEmpty)
                   const EmptyStateText('No habits yet. Add a habit to start.'),
                 for (final habit in habits) ...[
-                  _HabitCard(habit, today),
+                  _HabitCard(habit, date),
                   const SizedBox(height: 10),
                 ],
                 const SizedBox(height: 10),
@@ -120,8 +141,9 @@ class _HabitScreenState extends State<HabitScreen> {
   );
 }
 
-class _TodayProgress extends StatelessWidget {
-  const _TodayProgress(this.progress);
+class _DayProgress extends StatelessWidget {
+  const _DayProgress(this.heading, this.progress);
+  final String heading;
   final (int, int) progress;
 
   @override
@@ -131,18 +153,18 @@ class _TodayProgress extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
             Expanded(
               child: Text(
-                'Today’s habit progress',
-                style: TextStyle(
+                heading,
+                style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-            Icon(Icons.check_circle_outline, color: lavender, size: 17),
+            const Icon(Icons.check_circle_outline, color: lavender, size: 17),
           ],
         ),
         const SizedBox(height: 6),
@@ -204,18 +226,30 @@ class _TodayProgress extends StatelessWidget {
 }
 
 class _WeekBar extends StatelessWidget {
-  const _WeekBar(this.day, this.today, this.progress);
+  const _WeekBar(
+    this.day,
+    this.today,
+    this.progress, {
+    required this.selected,
+    required this.onSelect,
+  });
   final DateTime day;
   final DateTime today;
   final (int, int) progress;
+  final bool selected;
+  final VoidCallback? onSelect;
 
   @override
   Widget build(BuildContext context) {
-    final isToday = DateUtils.isSameDay(day, today);
+    final radius = BorderRadius.circular(8);
     final value = fraction(progress.$1, progress.$2);
     final label = progress.$2 == 0 ? '—' : percent(progress.$1, progress.$2);
     return Semantics(
       container: true,
+      button: true,
+      selected: selected,
+      enabled: onSelect != null,
+      onTap: onSelect,
       label:
           '${DateFormat('EEEE, d MMMM').format(day)}, ${day.isAfter(today)
               ? 'Future date'
@@ -223,52 +257,54 @@ class _WeekBar extends StatelessWidget {
               ? 'No scheduled habits'
               : '${progress.$1} of ${progress.$2} completed, $label'}',
       excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: isToday ? lavender : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-          child: Column(
-            children: [
-              SizedBox(
-                height: 19,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    style: const TextStyle(color: navy, fontSize: 12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: Container(
-                    height: 84,
-                    width: 23,
-                    color: isToday ? tinted : lavender,
-                    alignment: Alignment.bottomCenter,
-                    child: FractionallySizedBox(
-                      widthFactor: 1,
-                      heightFactor: value,
-                      child: const ColoredBox(color: navy),
+      child: Material(
+        color: selected ? lavender : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onSelect,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 19,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: const TextStyle(color: navy, fontSize: 12),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                DateFormat('E').format(day)[0],
-                style: TextStyle(
-                  color: isToday ? navy : muted,
-                  fontSize: 12,
-                  fontWeight: isToday ? FontWeight.w700 : FontWeight.w400,
+                const SizedBox(height: 4),
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: Container(
+                      height: 84,
+                      width: 23,
+                      color: selected ? tinted : lavender,
+                      alignment: Alignment.bottomCenter,
+                      child: FractionallySizedBox(
+                        widthFactor: 1,
+                        heightFactor: value,
+                        child: const ColoredBox(color: navy),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 5),
+                Text(
+                  DateFormat('E').format(day)[0],
+                  style: TextStyle(
+                    color: selected ? navy : muted,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -344,7 +380,9 @@ class _HabitCard extends StatelessWidget {
                     : Text(
                         scheduled
                             ? 'Ready when you are'
-                            : 'Not scheduled today',
+                            : DateUtils.isSameDay(date, DateTime.now())
+                            ? 'Not scheduled today'
+                            : 'Not scheduled for this day',
                         style: const TextStyle(color: navy, fontSize: 12),
                       ),
               ),
