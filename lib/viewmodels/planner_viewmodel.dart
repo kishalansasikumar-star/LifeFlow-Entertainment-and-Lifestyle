@@ -46,7 +46,6 @@ class PlannerViewModel extends ChangeNotifier {
 
   Future<void> start() async {
     displayName = await repository.database.displayName();
-    await _reload();
     online = await connectivity.hasNetwork();
     notifyListeners();
     _connection = connectivity.changes.listen((connected) {
@@ -57,7 +56,11 @@ class PlannerViewModel extends ChangeNotifier {
     _retry = Timer.periodic(const Duration(seconds: 35), (_) {
       if (online && (pendingCount > 0 || syncError != null)) unawaited(sync());
     });
-    unawaited(sync());
+    if (online) {
+      await sync();
+    } else {
+      await _reload();
+    }
   }
 
   Future<void> _reload() async {
@@ -114,7 +117,10 @@ class PlannerViewModel extends ChangeNotifier {
   }
 
   Future<void> _sync() async {
-    if (!online) return;
+    if (!online) {
+      await _reload();
+      return;
+    }
     syncing = true;
     syncError = null;
     notifyListeners();
