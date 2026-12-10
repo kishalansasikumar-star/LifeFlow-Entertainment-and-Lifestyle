@@ -8,6 +8,18 @@ import '../firebase_options.dart';
 import '../models/planner_record.dart';
 import 'firebase_auth_service.dart';
 
+class FirestoreRequestException implements Exception {
+  const FirestoreRequestException(this.statusCode);
+
+  final int statusCode;
+
+  bool get retryable =>
+      statusCode == 408 || statusCode == 429 || statusCode >= 500;
+
+  @override
+  String toString() => 'Firestore request failed (HTTP $statusCode).';
+}
+
 class FirestoreApiService {
   FirestoreApiService(this.auth);
   final FirebaseAuthService auth;
@@ -45,7 +57,9 @@ class FirestoreApiService {
     String? body,
   ]) async {
     for (var attempt = 0; attempt < 2; attempt++) {
-      final token = await auth.token(user, refresh: attempt == 1);
+      final token = await auth
+          .token(user, refresh: attempt == 1)
+          .timeout(const Duration(seconds: 12));
       final request = http.Request(method, uri)
         ..headers['Authorization'] = 'Bearer $token'
         ..headers['Content-Type'] = 'application/json';
@@ -66,14 +80,7 @@ class FirestoreApiService {
       final response = await _request(
         user,
         'GET',
-        _uri(
-          user,
-          type,
-          query: {
-            'pageSize': '100',
-            'pageToken': ?nextPage,
-          },
-        ),
+        _uri(user, type, query: {'pageSize': '100', 'pageToken': ?nextPage}),
       );
       _check(response);
       final json = jsonDecode(response.body) as Map<String, dynamic>;
@@ -108,9 +115,16 @@ class FirestoreApiService {
   }
 
   Future<void> write(User user, PendingChange change) async {
-    final record = change.record;
+    await writeRecord(user, change.record, change.operation);
+  }
+
+  Future<void> writeRecord(
+    User user,
+    PlannerRecord record,
+    String operation,
+  ) async {
     final document = _uri(user, record.type, id: record.id);
-    if (change.operation == 'delete') {
+    if (operation == 'delete') {
       final response = await _request(user, 'DELETE', document);
       // An already absent document also satisfies a repeated deletion.
       if (response.statusCode != 404) _check(response);
@@ -126,7 +140,7 @@ class FirestoreApiService {
         return MapEntry(key, {'stringValue': value.toString()});
       }),
     });
-    if (change.operation == 'create') {
+    if (operation == 'create') {
       final response = await _request(
         user,
         'POST',
@@ -145,9 +159,7 @@ class FirestoreApiService {
 
   void _check(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(
-        'Firestore request failed (HTTP ${response.statusCode}).',
-      );
+      throw FirestoreRequestException(response.statusCode);
     }
   }
 }

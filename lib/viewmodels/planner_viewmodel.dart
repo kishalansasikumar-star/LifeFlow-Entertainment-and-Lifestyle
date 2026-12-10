@@ -17,6 +17,17 @@ class PlannerViewModel extends ChangeNotifier {
   final _records = <RecordType, List<PlannerRecord>>{};
   StreamSubscription<bool>? _connection;
   Timer? _retry;
+  Future<void> _operations = Future<void>.value();
+
+  Future<void> _runInOrder(Future<void> Function() action) {
+    final result = _operations.then((_) => action());
+    _operations = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return result;
+  }
+
   String displayName = '';
 
   Future<void> setDisplayName(String value) async {
@@ -67,19 +78,43 @@ class PlannerViewModel extends ChangeNotifier {
       type,
       fields,
     );
-    await repository.save(record, creating: id == null);
-    await _reload();
-    unawaited(sync());
+    await _change(record, id == null ? 'create' : 'update');
   }
 
-  Future<void> delete(PlannerRecord record) async {
-    await repository.delete(record);
-    await _reload();
-    unawaited(sync());
+  Future<void> delete(PlannerRecord record) => _change(record, 'delete');
+
+  Future<void> _change(PlannerRecord record, String operation) =>
+      _runInOrder(() async {
+        var confirmed = false;
+        if (online) {
+          try {
+            await syncService.saveOnline(record, operation);
+            confirmed = true;
+          } catch (error) {
+            if (!SyncService.canDefer(error)) rethrow;
+            syncError =
+                'Could not reach Firestore. Saved changes will be retried.';
+          }
+        }
+
+        if (confirmed) {
+          await repository.database.applyConfirmed(record, operation);
+          syncError = null;
+        } else if (operation == 'delete') {
+          await repository.delete(record);
+        } else {
+          await repository.save(record, creating: operation == 'create');
+        }
+        await _reload();
+      });
+
+  Future<void> sync() {
+    if (syncing || !online) return Future<void>.value();
+    return _runInOrder(_sync);
   }
 
-  Future<void> sync() async {
-    if (syncing || !online) return;
+  Future<void> _sync() async {
+    if (!online) return;
     syncing = true;
     syncError = null;
     notifyListeners();
@@ -156,9 +191,7 @@ class PlannerViewModel extends ChangeNotifier {
     if (habitDone(habit, date)) {
       await delete(completion);
     } else {
-      await repository.save(completion, creating: true);
-      await _reload();
-      unawaited(sync());
+      await _change(completion, 'create');
     }
   }
 

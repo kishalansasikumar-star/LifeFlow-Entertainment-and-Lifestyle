@@ -1,8 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeflow/database/app_database.dart';
 import 'package:lifeflow/models/planner_record.dart';
+import 'package:lifeflow/repositories/planner_repository.dart';
+import 'package:lifeflow/services/connectivity_service.dart';
+import 'package:lifeflow/services/firestore_api_service.dart';
+import 'package:lifeflow/services/sync_service.dart';
+import 'package:lifeflow/viewmodels/planner_viewmodel.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -94,4 +100,77 @@ void main() {
 
     expect((await local.records(RecordType.completion)).single.id, first.id);
   });
+
+  test(
+    'An online save reaches Firestore before updating the local copy',
+    () async {
+      final gateway = _TestSyncService((record, operation) async {
+        expect(operation, 'create');
+        expect(await local.records(record.type), isEmpty);
+        expect(await local.pending.read(local.db), isEmpty);
+      });
+      final model = PlannerViewModel(
+        PlannerRepository(local),
+        gateway,
+        ConnectivityService(),
+      )..online = true;
+      addTearDown(model.dispose);
+
+      await model.save(RecordType.activity, {'title': 'Walk'});
+
+      expect(gateway.calls, 1);
+      expect(model.records(RecordType.activity).single.title, 'Walk');
+      expect(model.pendingCount, 0);
+    },
+  );
+
+  test(
+    'Offline saves and timeouts queue changes, but permission errors do not',
+    () async {
+      String? attemptedId;
+      Object failure = TimeoutException('Connection lost');
+      final gateway = _TestSyncService((record, operation) async {
+        attemptedId = record.id;
+        throw failure;
+      });
+      final model = PlannerViewModel(
+        PlannerRepository(local),
+        gateway,
+        ConnectivityService(),
+      );
+      addTearDown(model.dispose);
+
+      await model.save(RecordType.activity, {'title': 'Offline walk'});
+      expect(gateway.calls, 0);
+      model.online = true;
+      await model.save(RecordType.activity, {'title': 'Interrupted save'});
+      final queued = await local.pending.read(local.db);
+      expect(queued.last.record.id, attemptedId);
+      expect(model.pendingCount, 2);
+
+      failure = const FirestoreRequestException(403);
+      await expectLater(
+        model.save(RecordType.activity, {'title': 'Denied save'}),
+        throwsA(isA<FirestoreRequestException>()),
+      );
+      expect(model.pendingCount, 2);
+      expect(model.records(RecordType.activity), hasLength(2));
+    },
+  );
+}
+
+class _TestSyncService implements SyncService {
+  _TestSyncService(this.write);
+
+  final Future<void> Function(PlannerRecord, String) write;
+  int calls = 0;
+
+  @override
+  Future<void> saveOnline(PlannerRecord record, String operation) {
+    calls++;
+    return write(record, operation);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

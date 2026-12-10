@@ -73,18 +73,28 @@ class AppDatabase {
 
   Future<void> change(PlannerRecord record, String operation) =>
       db.transaction((transaction) async {
-        // The local edit and its queue entry must both succeed.
-        if (operation == 'delete') {
-          await transaction.delete(
-            record.type.collection,
-            where: 'id = ?',
-            whereArgs: [record.id],
-          );
-        } else {
-          await _put(transaction, record);
-        }
+        await _apply(transaction, record, operation);
         await pending.add(transaction, record, operation);
       });
+
+  Future<void> applyConfirmed(PlannerRecord record, String operation) =>
+      db.transaction((transaction) => _apply(transaction, record, operation));
+
+  Future<void> _apply(
+    Transaction transaction,
+    PlannerRecord record,
+    String operation,
+  ) async {
+    if (operation == 'delete') {
+      await transaction.delete(
+        record.type.collection,
+        where: 'id = ?',
+        whereArgs: [record.id],
+      );
+    } else {
+      await _put(transaction, record);
+    }
+  }
 
   Future<void> replaceFromCloud(RecordType type, List<PlannerRecord> records) =>
       db.transaction((transaction) async {
