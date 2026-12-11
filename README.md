@@ -82,7 +82,7 @@ The project separates application responsibilities into the following components
 
 LifeFlow uses Firebase Cloud Firestore as its backend database. SQLite stores a local copy and keeps changes made offline.
 
-- **Online:** The app sends older queued changes first, then sends the new change to Firestore. After confirmation, it updates the SQLite copy.
+- **Online:** The app saves the change and its queue entry in SQLite and updates the screens. It then sends the queued changes to Firestore in the background.
 - **Offline:** The app saves the change and its queue entry together. Activities, habits and dated habit completions, entertainment plans, expenses and goals are available locally.
 - **Synchronisation:** The app sends queued changes in order and removes confirmed entries. A temporary failure stays queued for retry. A rejected entry stays on the device without blocking later changes. The sync panel reports rejected changes and lets users retry them. After sending the active queue, the app fetches cloud records and refreshes the SQLite copy.
 

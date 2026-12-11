@@ -77,12 +77,6 @@ class AppDatabase {
         await pending.add(transaction, record, operation);
       });
 
-  Future<void> applyConfirmed(PlannerRecord record, String operation) =>
-      db.transaction((transaction) async {
-        await _apply(transaction, record, operation);
-        await pending.clearRejected(transaction, record);
-      });
-
   Future<void> _apply(
     Transaction transaction,
     PlannerRecord record,

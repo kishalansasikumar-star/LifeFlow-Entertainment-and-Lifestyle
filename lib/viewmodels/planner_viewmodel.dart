@@ -18,6 +18,9 @@ class PlannerViewModel extends ChangeNotifier {
   StreamSubscription<bool>? _connection;
   Timer? _retry;
   Future<void> _operations = Future<void>.value();
+  Future<void>? _activeSync;
+  bool _syncAfterSave = false;
+  bool _disposed = false;
 
   Future<T> _runInOrder<T>(Future<T> Function() action) {
     final result = _operations.then((_) => action());
@@ -66,11 +69,8 @@ class PlannerViewModel extends ChangeNotifier {
         unawaited(sync());
       }
     });
-    if (online) {
-      await sync();
-    } else {
-      await _reload();
-    }
+    await _runInOrder(_reload);
+    if (online) unawaited(sync());
   }
 
   Future<void> _reload() async {
@@ -81,7 +81,7 @@ class PlannerViewModel extends ChangeNotifier {
     _rejectedCount = await repository.database.pending.rejectedCount(
       repository.database.db,
     );
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<bool> save(
@@ -104,40 +104,38 @@ class PlannerViewModel extends ChangeNotifier {
       _runInOrder(() => _saveChange(record, operation));
 
   Future<bool> _saveChange(PlannerRecord record, String operation) async {
-    var confirmed = false;
-    if (online) {
-      try {
-        await syncService.saveOnline(record, operation);
-        confirmed = true;
-      } catch (error) {
-        if (!SyncService.canDefer(error)) rethrow;
-        _syncFailure =
-            'Could not reach Firestore. Saved changes will be retried.';
-      }
-    }
-
-    if (confirmed) {
-      await repository.database.applyConfirmed(record, operation);
-      _syncFailure = null;
-    } else if (operation == 'delete') {
+    if (operation == 'delete') {
       await repository.delete(record);
     } else {
       await repository.save(record, creating: operation == 'create');
     }
     await _reload();
-    return !confirmed;
+
+    if (online && !_disposed) {
+      _syncAfterSave = true;
+      unawaited(sync());
+    }
+    return true;
   }
 
   Future<void> sync({bool retryRejected = false}) {
-    if (syncing || !online) return Future<void>.value();
-    return _runInOrder(() => _sync(retryRejected: retryRejected));
+    if (_disposed || !online) return Future<void>.value();
+    return _activeSync ??= _runSync(retryRejected: retryRejected);
+  }
+
+  Future<void> _runSync({required bool retryRejected}) async {
+    try {
+      do {
+        _syncAfterSave = false;
+        await _sync(retryRejected: retryRejected);
+        retryRejected = false;
+      } while (!_disposed && online && _syncAfterSave);
+    } finally {
+      _activeSync = null;
+    }
   }
 
   Future<void> _sync({required bool retryRejected}) async {
-    if (!online) {
-      await _reload();
-      return;
-    }
     syncing = true;
     _syncFailure = null;
     notifyListeners();
@@ -152,8 +150,10 @@ class PlannerViewModel extends ChangeNotifier {
     } catch (error) {
       _syncFailure = error.toString();
     } finally {
-      syncing = false;
-      await _reload();
+      await _runInOrder(() async {
+        syncing = false;
+        if (!_disposed) await _reload();
+      });
     }
   }
 
@@ -232,6 +232,7 @@ class PlannerViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _retry?.cancel();
     _connection?.cancel();
     super.dispose();

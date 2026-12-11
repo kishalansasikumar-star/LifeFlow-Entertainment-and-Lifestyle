@@ -76,17 +76,6 @@ class PendingChangesDao {
     );
   }
 
-  Future<void> clearRejected(
-    Transaction transaction,
-    PlannerRecord record,
-  ) async {
-    await transaction.delete(
-      'pending_changes',
-      where: "status = 'rejected' AND collection = ? AND document_id = ?",
-      whereArgs: [record.type.collection, record.id],
-    );
-  }
-
   Future<int> rejectedCount(Database db) async =>
       Sqflite.firstIntValue(
         await db.rawQuery(

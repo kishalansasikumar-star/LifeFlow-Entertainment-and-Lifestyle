@@ -103,65 +103,65 @@ void main() {
     expect((await local.records(RecordType.completion)).single.id, first.id);
   });
 
-  test(
-    'An online save reaches Firestore before updating the local copy',
-    () async {
-      final gateway = _TestSyncService((record, operation) async {
-        expect(operation, 'create');
-        expect(await local.records(record.type), isEmpty);
-        expect(await local.pending.read(local.db), isEmpty);
-      });
-      final model = PlannerViewModel(
-        PlannerRepository(local),
-        gateway,
-        ConnectivityService(),
-      )..online = true;
-      addTearDown(model.dispose);
+  test('Online saves finish locally while Firestore is still busy', () async {
+    final uploadStarted = Completer<void>();
+    final finishUpload = Completer<void>();
+    final api = _QueueTestApi()
+      ..beforeWrite = (record) async {
+        if (!uploadStarted.isCompleted) uploadStarted.complete();
+        await finishUpload.future;
+      };
+    final model = PlannerViewModel(
+      PlannerRepository(local),
+      SyncService(local, api),
+      ConnectivityService(),
+    )..online = true;
+    addTearDown(model.dispose);
 
-      await model.save(RecordType.activity, {'title': 'Walk'});
-
-      expect(gateway.calls, 1);
+    try {
+      expect(await model.save(RecordType.activity, {'title': 'Walk'}), isTrue);
+      await uploadStarted.future;
       expect(model.records(RecordType.activity).single.title, 'Walk');
-      expect(model.pendingCount, 0);
-    },
-  );
+      final record = (await local.records(RecordType.activity)).single;
+      expect((await local.pending.read(local.db)).single.record.id, record.id);
 
-  test(
-    'Offline saves and timeouts queue changes, but permission errors do not',
-    () async {
-      String? attemptedId;
-      Object failure = TimeoutException('Connection lost');
-      final gateway = _TestSyncService((record, operation) async {
-        attemptedId = record.id;
-        throw failure;
-      });
-      final model = PlannerViewModel(
-        PlannerRepository(local),
-        gateway,
-        ConnectivityService(),
-      );
-      addTearDown(model.dispose);
-
-      await model.save(RecordType.activity, {'title': 'Offline walk'});
-      expect(gateway.calls, 0);
-      model.online = true;
-      expect(
-        await model.save(RecordType.activity, {'title': 'Interrupted save'}),
-        isTrue,
-      );
-      final queued = await local.pending.read(local.db);
-      expect(queued.last.record.id, attemptedId);
+      await model.save(RecordType.activity, {
+        'title': 'Long walk',
+      }, id: record.id);
+      expect(model.records(RecordType.activity).single.title, 'Long walk');
       expect(model.pendingCount, 2);
+    } finally {
+      finishUpload.complete();
+      await model.sync();
+    }
+    expect(api.writes, hasLength(2));
+    expect(model.records(RecordType.activity).single.title, 'Long walk');
+    expect(model.pendingCount, 0);
+  });
 
-      failure = const FirestoreRequestException(403);
-      await expectLater(
-        model.save(RecordType.activity, {'title': 'Denied save'}),
-        throwsA(isA<FirestoreRequestException>()),
-      );
-      expect(model.pendingCount, 2);
-      expect(model.records(RecordType.activity), hasLength(2));
-    },
-  );
+  test('Offline saves and timed-out uploads keep the local change', () async {
+    final api = _QueueTestApi()
+      ..beforeWrite = (_) async => throw TimeoutException('Connection lost');
+    final model = PlannerViewModel(
+      PlannerRepository(local),
+      SyncService(local, api),
+      ConnectivityService(),
+    );
+    addTearDown(model.dispose);
+
+    expect(await model.save(RecordType.activity, {'title': 'Walk'}), isTrue);
+    expect(api.writes, isEmpty);
+    final id = model.records(RecordType.activity).single.id;
+    model.online = true;
+
+    await model.sync();
+
+    expect(api.writes, [id]);
+    expect((await local.pending.read(local.db)).single.record.id, id);
+    expect(model.pendingCount, 1);
+    expect(model.syncError, contains('timed out'));
+    expect(model.records(RecordType.activity).single.title, 'Walk');
+  });
 
   test(
     'A rejected queue entry does not block newer saves or lose local data',
@@ -180,7 +180,8 @@ void main() {
 
       final api = _QueueTestApi();
       final service = SyncService(local, api);
-      await service.saveOnline(online, 'create');
+      await local.change(online, 'create');
+      await service.synchronise();
 
       expect(api.writes, ['rejected', 'queued', 'online']);
       expect(await local.pending.read(local.db), isEmpty);
@@ -223,28 +224,13 @@ void main() {
   });
 }
 
-class _TestSyncService implements SyncService {
-  _TestSyncService(this.write);
-
-  final Future<void> Function(PlannerRecord, String) write;
-  int calls = 0;
-
-  @override
-  Future<void> saveOnline(PlannerRecord record, String operation) {
-    calls++;
-    return write(record, operation);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _QueueTestApi extends FirestoreApiService {
   _QueueTestApi() : super(_QueueTestAuth());
 
   final writes = <String>[];
   final _cloud = <String, PlannerRecord>{};
   bool reject = true;
+  Future<void> Function(PlannerRecord)? beforeWrite;
 
   @override
   Future<void> writeRecord(
@@ -253,6 +239,7 @@ class _QueueTestApi extends FirestoreApiService {
     String operation,
   ) async {
     writes.add(record.id);
+    await beforeWrite?.call(record);
     if (reject && record.id == 'rejected' && operation == 'create') {
       throw const FirestoreRequestException(403);
     }

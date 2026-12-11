@@ -13,9 +13,6 @@ class FirestoreRequestException implements Exception {
 
   final int statusCode;
 
-  bool get retryable =>
-      statusCode == 408 || statusCode == 429 || statusCode >= 500;
-
   @override
   String toString() => 'Firestore request failed (HTTP $statusCode).';
 }
