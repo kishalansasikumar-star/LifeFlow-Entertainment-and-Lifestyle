@@ -271,6 +271,40 @@ void main() {
     expect(find.text('2 active'), findsOneWidget);
   });
 
+  testWidgets('Habit list and count follow the selected date', (tester) async {
+    final model = _ScheduledHabitsTestViewModel();
+    final previousMonday = dayAfter(weekStart(DateTime.now()), -7);
+    await _openShell(tester, model);
+    await tester.tap(find.text('Habit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Previous habit week'));
+    await tester.pumpAndSettle();
+
+    Future<void> selectDay(DateTime day) async {
+      final label = DateFormat('EEEE, d MMMM').format(day);
+      final bar = find.bySemanticsLabel(RegExp('^${RegExp.escape(label)},'));
+      await tester.ensureVisible(bar);
+      await tester.tap(bar);
+      await tester.pumpAndSettle();
+    }
+
+    await selectDay(previousMonday);
+    expect(find.text('1 habit'), findsOneWidget);
+    expect(find.text('Read a book'), findsOneWidget);
+    expect(find.text('Go for a walk'), findsNothing);
+
+    await selectDay(dayAfter(previousMonday, 1));
+    expect(find.text('1 habit'), findsOneWidget);
+    expect(find.text('Read a book'), findsNothing);
+    expect(find.text('Go for a walk'), findsOneWidget);
+
+    await selectDay(dayAfter(previousMonday, 2));
+    expect(find.text('0 habits'), findsOneWidget);
+    expect(find.text('No habits scheduled for this day.'), findsOneWidget);
+    expect(find.text('Read a book'), findsNothing);
+    expect(find.text('Go for a walk'), findsNothing);
+  });
+
   testWidgets(
     'Habit progress excludes future dates and updates with offline completion',
     (tester) async {
@@ -955,7 +989,7 @@ void main() {
         ['No upcoming plans.', 'No completed plans yet.'],
         'Add entertainment plan',
       ),
-      ('Habit', ['No habits yet. Add a habit to start.'], 'Add habit'),
+      ('Habit', ['No habits scheduled for this day.'], 'Add habit'),
       ('Expenses', ['No expenses for this period.'], 'Add expense'),
     ]) {
       await tester.tap(
@@ -1390,4 +1424,22 @@ class _HabitTestViewModel extends _TestViewModel {
     notifyListeners();
     return !online;
   }
+}
+
+class _ScheduledHabitsTestViewModel extends _TestViewModel {
+  _ScheduledHabitsTestViewModel() {
+    fixtures.removeWhere((record) => record.type == RecordType.habit);
+    fixtures.addAll([
+      const PlannerRecord('monday', RecordType.habit, {'title': 'Read a book'}),
+      const PlannerRecord('tuesday', RecordType.habit, {
+        'title': 'Go for a walk',
+      }),
+    ]);
+  }
+
+  @override
+  bool habitScheduled(PlannerRecord habit, DateTime date) =>
+      habit.id == 'monday'
+      ? date.weekday == DateTime.monday
+      : date.weekday == DateTime.tuesday;
 }

@@ -29,8 +29,11 @@ class _HabitScreenState extends State<HabitScreen> {
   Widget build(BuildContext context) => Consumer<PlannerViewModel>(
     builder: (context, model, _) {
       final today = DateUtils.dateOnly(DateTime.now());
-      final habits = model.records(RecordType.habit);
       final date = selectedDate ?? today;
+      final habits = model
+          .records(RecordType.habit)
+          .where((habit) => model.habitScheduled(habit, date))
+          .toList();
       final isToday = DateUtils.isSameDay(date, today);
       final daily = model.habitProgress(date, 1);
       final week = weekStart(date);
@@ -125,7 +128,7 @@ class _HabitScreenState extends State<HabitScreen> {
                   habits.length == 1 ? '1 habit' : '${habits.length} habits',
                 ),
                 if (habits.isEmpty)
-                  const EmptyStateText('No habits yet. Add a habit to start.'),
+                  const EmptyStateText('No habits scheduled for this day.'),
                 for (final habit in habits) ...[
                   _HabitCard(habit, date),
                   const SizedBox(height: 10),
