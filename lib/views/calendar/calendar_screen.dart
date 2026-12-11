@@ -76,22 +76,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          for (final letter in 'MTWTFSS'.split(''))
-                            Expanded(
-                              child: Center(
-                                child: Text(
-                                  letter,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: muted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      const CalendarWeekdayHeader(),
                       const SizedBox(height: 10),
                       for (var row = 0; row < weeks; row++)
                         Padding(

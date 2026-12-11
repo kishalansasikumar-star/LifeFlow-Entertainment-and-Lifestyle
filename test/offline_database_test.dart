@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeflow/database/app_database.dart';
 import 'package:lifeflow/models/planner_record.dart';
 import 'package:lifeflow/repositories/planner_repository.dart';
 import 'package:lifeflow/services/connectivity_service.dart';
+import 'package:lifeflow/services/firebase_auth_service.dart';
 import 'package:lifeflow/services/firestore_api_service.dart';
 import 'package:lifeflow/services/sync_service.dart';
 import 'package:lifeflow/viewmodels/planner_viewmodel.dart';
@@ -75,7 +77,7 @@ void main() {
     expect(await local.records(RecordType.activity), isEmpty);
     await local.pending.markFailed(local.db, delete.id);
     expect(await local.pending.read(local.db), hasLength(1));
-    await local.pending.acknowledge(local.db, delete.id);
+    await local.pending.acknowledge(local.db, delete);
     expect(await local.pending.read(local.db), isEmpty);
   });
 
@@ -143,7 +145,10 @@ void main() {
       await model.save(RecordType.activity, {'title': 'Offline walk'});
       expect(gateway.calls, 0);
       model.online = true;
-      await model.save(RecordType.activity, {'title': 'Interrupted save'});
+      expect(
+        await model.save(RecordType.activity, {'title': 'Interrupted save'}),
+        isTrue,
+      );
       final queued = await local.pending.read(local.db);
       expect(queued.last.record.id, attemptedId);
       expect(model.pendingCount, 2);
@@ -157,6 +162,65 @@ void main() {
       expect(model.records(RecordType.activity), hasLength(2));
     },
   );
+
+  test(
+    'A rejected queue entry does not block newer saves or lose local data',
+    () async {
+      const rejected = PlannerRecord('rejected', RecordType.activity, {
+        'title': 'Keep locally',
+      });
+      const queued = PlannerRecord('queued', RecordType.activity, {
+        'title': 'Queued',
+      });
+      const online = PlannerRecord('online', RecordType.activity, {
+        'title': 'Online',
+      });
+      await local.change(rejected, 'create');
+      await local.change(queued, 'create');
+
+      final api = _QueueTestApi();
+      final service = SyncService(local, api);
+      await service.saveOnline(online, 'create');
+
+      expect(api.writes, ['rejected', 'queued', 'online']);
+      expect(await local.pending.read(local.db), isEmpty);
+      expect(await local.pending.rejectedCount(local.db), 1);
+
+      await service.synchronise();
+      expect(api.writes, ['rejected', 'queued', 'online']);
+      expect(
+        (await local.records(RecordType.activity))
+            .any((record) => record.id == rejected.id),
+        isTrue,
+      );
+
+      api.reject = false;
+      await service.synchronise(retryRejected: true);
+      expect(api.writes.last, rejected.id);
+      expect(await local.pending.rejectedCount(local.db), 0);
+    },
+  );
+
+  test('Confirming a newer queued edit clears an older rejection', () async {
+    const original = PlannerRecord('rejected', RecordType.activity, {
+      'title': 'Old',
+    });
+    const corrected = PlannerRecord('rejected', RecordType.activity, {
+      'title': 'Corrected',
+    });
+    await local.change(original, 'create');
+    await local.change(corrected, 'update');
+    final api = _QueueTestApi();
+
+    await SyncService(local, api).synchronise();
+
+    expect(api.writes, [original.id, corrected.id]);
+    expect(await local.pending.rejectedCount(local.db), 0);
+    expect(
+      (await local.records(RecordType.activity)).single.title,
+      'Corrected',
+    );
+  });
 }
 
 class _TestSyncService implements SyncService {
@@ -170,6 +234,47 @@ class _TestSyncService implements SyncService {
     calls++;
     return write(record, operation);
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _QueueTestApi extends FirestoreApiService {
+  _QueueTestApi() : super(_QueueTestAuth());
+
+  final writes = <String>[];
+  final _cloud = <String, PlannerRecord>{};
+  bool reject = true;
+
+  @override
+  Future<void> writeRecord(
+    User user,
+    PlannerRecord record,
+    String operation,
+  ) async {
+    writes.add(record.id);
+    if (reject && record.id == 'rejected' && operation == 'create') {
+      throw const FirestoreRequestException(403);
+    }
+    _cloud[record.id] = record;
+  }
+
+  @override
+  Future<List<PlannerRecord>> read(User user, RecordType type) async =>
+      _cloud.values.where((record) => record.type == type).toList();
+}
+
+class _QueueTestAuth implements FirebaseAuthService {
+  @override
+  Future<User> user() async => _QueueTestUser();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _QueueTestUser implements User {
+  @override
+  String get uid => 'lifeflow-test-user';
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

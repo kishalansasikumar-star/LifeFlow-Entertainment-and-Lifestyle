@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -356,12 +357,12 @@ class FeedbackController extends ChangeNotifier {
   FeedbackKind? kind;
   String message = '';
 
-  void show(FeedbackKind type, {String? text, bool offline = false}) {
+  void show(FeedbackKind type, {String? text, bool pendingSync = false}) {
     if (_disposed) return;
     _timer?.cancel();
     kind = type;
     message =
-        text ?? (offline ? '${type.message} · Sync pending' : type.message);
+        text ?? (pendingSync ? '${type.message} · Sync pending' : type.message);
     notifyListeners();
     _timer = Timer(const Duration(seconds: 4), () {
       kind = null;
@@ -427,4 +428,22 @@ class FeedbackSlot extends StatelessWidget {
       ),
     );
   }
+}
+
+class CalendarWeekdayHeader extends StatelessWidget {
+  const CalendarWeekdayHeader({super.key});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final letter in 'MTWTFSS'.split(''))
+        Expanded(
+          child: Text(
+            letter,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: muted, fontSize: 12),
+          ),
+        ),
+    ],
+  );
 }

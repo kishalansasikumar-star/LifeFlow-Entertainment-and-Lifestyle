@@ -42,16 +42,24 @@ class SyncService {
     for (final change in await database.pending.read(database.db)) {
       try {
         await api.write(user, change);
-        await database.pending.acknowledge(database.db, change.id);
-      } catch (_) {
-        await database.pending.markFailed(database.db, change.id);
-        rethrow;
+        await database.pending.acknowledge(database.db, change);
+      } catch (error) {
+        final rejected =
+            error is FirestoreRequestException &&
+            (error.statusCode == 400 || error.statusCode == 403);
+        await database.pending.markFailed(
+          database.db,
+          change.id,
+          rejected: rejected,
+        );
+        if (!rejected) rethrow;
       }
     }
   }
 
-  Future<void> synchronise() async {
+  Future<void> synchronise({bool retryRejected = false}) async {
     final user = await _user();
+    if (retryRejected) await database.pending.retryRejected(database.db);
     await _sendPending(user);
     for (final type in RecordType.values) {
       final records = await api.read(user, type);

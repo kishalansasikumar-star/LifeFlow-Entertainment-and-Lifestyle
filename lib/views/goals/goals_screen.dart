@@ -143,15 +143,15 @@ class _GoalCard extends StatelessWidget {
   Future<void> _updateProgress(BuildContext context) async {
     final model = context.read<PlannerViewModel>();
     final feedback = context.read<FeedbackController>();
-    final saved = await showModalBottomSheet<bool>(
+    final pendingSync = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.white,
       builder: (_) => feedbackScope(_GoalProgressSheet(goal, model)),
     );
-    if (saved == true) {
-      feedback.show(FeedbackKind.updated, offline: !model.online);
+    if (pendingSync != null) {
+      feedback.show(FeedbackKind.updated, pendingSync: pendingSync);
     }
   }
 
@@ -311,12 +311,12 @@ class _GoalProgressSheetState extends State<_GoalProgressSheet> {
       saving = true;
     });
     try {
-      await widget.model.save(RecordType.goal, {
+      final pendingSync = await widget.model.save(RecordType.goal, {
         ...goal.toJson(),
         ...goalProgressFields(double.parse(progress.text.trim()), target, goal),
       }, id: goal.id);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, pendingSync);
     } catch (_) {
       if (!mounted) return;
       setState(() => saving = false);

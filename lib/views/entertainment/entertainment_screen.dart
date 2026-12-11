@@ -41,10 +41,10 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
         return (category == null || planCategory == category) &&
             (plan.title.toLowerCase().contains(query) ||
                 planCategory.toLowerCase().contains(query));
-      }).toList()..sort((a, b) => _scheduleKey(a).compareTo(_scheduleKey(b)));
+      }).toList()..sort((a, b) => a.scheduleKey.compareTo(b.scheduleKey));
       final incomplete = records.where((plan) => !plan.completed).toList();
       bool isOverdue(PlannerRecord plan) =>
-          _scheduleKey(plan).compareTo(currentMinute) < 0;
+          plan.scheduleKey.compareTo(currentMinute) < 0;
       final upcoming = [
         ...incomplete.where((plan) => !isOverdue(plan)),
         ...incomplete.reversed.where(isOverdue),
@@ -156,7 +156,6 @@ class _EntertainmentScreenState extends State<EntertainmentScreen> {
   );
 }
 
-String _scheduleKey(PlannerRecord plan) => '${plan.date}T${plan.text('start')}';
 String _planCount(int count) => count == 1 ? '1 plan' : '$count plans';
 
 class _EntertainmentOverview extends StatelessWidget {
@@ -274,11 +273,11 @@ class _PlanCardState extends State<_PlanCard> {
     final feedback = context.read<FeedbackController>();
     setState(() => saving = true);
     try {
-      await model.save(RecordType.entertainment, {
+      final pendingSync = await model.save(RecordType.entertainment, {
         ...plan.toJson(),
         'status': plan.completed ? 'Upcoming' : 'Completed',
       }, id: plan.id);
-      feedback.show(FeedbackKind.updated, offline: !model.online);
+      feedback.show(FeedbackKind.updated, pendingSync: pendingSync);
     } catch (_) {
       feedback.show(FeedbackKind.error, text: updateFailedMessage);
     } finally {

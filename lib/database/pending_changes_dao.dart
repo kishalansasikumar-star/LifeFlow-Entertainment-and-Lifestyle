@@ -40,7 +40,11 @@ class PendingChangesDao {
   }
 
   Future<List<PendingChange>> read(Database db) async {
-    final rows = await db.query('pending_changes', orderBy: 'operation_id');
+    final rows = await db.query(
+      'pending_changes',
+      where: "status != 'rejected'",
+      orderBy: 'operation_id',
+    );
     return rows.map((row) {
       final type = RecordType.values.firstWhere(
         (type) => type.collection == row['collection'],
@@ -57,18 +61,50 @@ class PendingChangesDao {
     }).toList();
   }
 
-  Future<void> acknowledge(Database db, int id) async {
+  Future<void> acknowledge(Database db, PendingChange change) async {
     await db.delete(
       'pending_changes',
-      where: 'operation_id = ?',
-      whereArgs: [id],
+      where:
+          "operation_id = ? OR (status = 'rejected' AND "
+          "operation_id < ? AND collection = ? AND document_id = ?)",
+      whereArgs: [
+        change.id,
+        change.id,
+        change.record.type.collection,
+        change.record.id,
+      ],
     );
   }
 
-  Future<void> markFailed(Database db, int id) async {
+  Future<void> clearRejected(
+    Transaction transaction,
+    PlannerRecord record,
+  ) async {
+    await transaction.delete(
+      'pending_changes',
+      where: "status = 'rejected' AND collection = ? AND document_id = ?",
+      whereArgs: [record.type.collection, record.id],
+    );
+  }
+
+  Future<int> rejectedCount(Database db) async =>
+      Sqflite.firstIntValue(
+        await db.rawQuery(
+          "SELECT COUNT(*) FROM pending_changes WHERE status = 'rejected'",
+        ),
+      ) ??
+      0;
+
+  Future<void> retryRejected(Database db) async {
+    await db.update('pending_changes', {
+      'status': 'retry',
+    }, where: "status = 'rejected'");
+  }
+
+  Future<void> markFailed(Database db, int id, {bool rejected = false}) async {
     await db.update(
       'pending_changes',
-      {'status': 'retry'},
+      {'status': rejected ? 'rejected' : 'retry'},
       where: 'operation_id = ?',
       whereArgs: [id],
     );

@@ -279,18 +279,18 @@ class _NameDialogState extends State<_NameDialog> {
 }
 
 List<PlannerRecord> _upcoming(List<PlannerRecord> records, DateTime now) {
-  String startsAt(PlannerRecord record) =>
-      '${record.date}T${record.text('start')}';
   final currentMinute = now.toIso8601String().substring(0, 16);
   final upcoming =
       records
           .where(
             (record) =>
                 !record.completed &&
-                startsAt(record).compareTo(currentMinute) >= 0,
+                record.scheduleKey.compareTo(currentMinute) >= 0,
           )
           .toList()
-        ..sort((first, second) => startsAt(first).compareTo(startsAt(second)));
+        ..sort(
+          (first, second) => first.scheduleKey.compareTo(second.scheduleKey),
+        );
   return upcoming;
 }
 

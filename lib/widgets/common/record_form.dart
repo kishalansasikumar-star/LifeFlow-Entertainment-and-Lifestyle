@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/planner_record.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/app_constants.dart';
@@ -72,7 +73,7 @@ Future<void> openRecordForm(
 }) async {
   final model = Provider.of<PlannerViewModel>(context, listen: false);
   final feedback = context.read<FeedbackController>();
-  final saved = await showModalBottomSheet<bool>(
+  final pendingSync = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -83,10 +84,10 @@ Future<void> openRecordForm(
       child: feedbackScope(RecordForm(type, record, date)),
     ),
   );
-  if (saved == true) {
+  if (pendingSync != null) {
     feedback.show(
       record == null ? FeedbackKind.saved : FeedbackKind.updated,
-      offline: !model.online,
+      pendingSync: pendingSync,
     );
   }
 }
@@ -150,8 +151,8 @@ Future<void> confirmRecordDelete(
   final model = Provider.of<PlannerViewModel>(context, listen: false);
   final feedback = context.read<FeedbackController>();
   try {
-    await model.delete(record);
-    feedback.show(FeedbackKind.deleted, offline: !model.online);
+    final pendingSync = await model.delete(record);
+    feedback.show(FeedbackKind.deleted, pendingSync: pendingSync);
   } catch (_) {
     feedback.show(
       FeedbackKind.error,
@@ -375,9 +376,9 @@ class _RecordFormState extends State<RecordForm> {
       error = null;
     });
     try {
-      await model.save(type, fields, id: record?.id);
+      final pendingSync = await model.save(type, fields, id: record?.id);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, pendingSync);
     } catch (_) {
       if (!mounted) return;
       setState(() => saving = false);
@@ -566,7 +567,7 @@ class _RecordFormState extends State<RecordForm> {
             validator: requiredText,
           ),
           pick(
-            'Reminder time',
+            'Reminder time (saved only)',
             reminder.isEmpty ? 'Choose a time' : reminder,
             Icons.access_time,
             () => chooseOption('Choose a reminder', [

@@ -1345,7 +1345,7 @@ class _TestViewModel extends ChangeNotifier implements PlannerViewModel {
   bool habitScheduled(PlannerRecord habit, DateTime date) => true;
 
   @override
-  Future<void> save(
+  Future<bool> save(
     RecordType type,
     Map<String, dynamic> fields, {
     String? id,
@@ -1353,12 +1353,14 @@ class _TestViewModel extends ChangeNotifier implements PlannerViewModel {
     fixtures.removeWhere((record) => record.id == id);
     fixtures.add(PlannerRecord(id ?? 'new', type, fields));
     notifyListeners();
+    return !online;
   }
 
   @override
-  Future<void> delete(PlannerRecord record) async {
+  Future<bool> delete(PlannerRecord record) async {
     fixtures.remove(record);
     notifyListeners();
+    return !online;
   }
 
   @override
@@ -1380,11 +1382,12 @@ class _HabitTestViewModel extends _TestViewModel {
       completedDates.contains(dateKey(date));
 
   @override
-  Future<void> toggleHabit(PlannerRecord habit, DateTime date) async {
+  Future<bool> toggleHabit(PlannerRecord habit, DateTime date) async {
     final key = dateKey(date);
     if (!completedDates.remove(key)) {
       completedDates.add(key);
     }
     notifyListeners();
+    return !online;
   }
 }

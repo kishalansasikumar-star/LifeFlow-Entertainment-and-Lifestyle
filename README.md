@@ -61,7 +61,7 @@ The application provides a simple and user-friendly way to manage everyday lifes
 | HTTP | API requests and responses |
 | Firebase Anonymous Authentication | Automatic user authentication |
 | connectivity_plus | Network connectivity monitoring |
-| table_calendar | Calendar interface |
+| Flutter widgets | Calendar interface |
 | fl_chart | Data visualisation |
 
 ## Application Architecture
@@ -73,32 +73,18 @@ The project separates application responsibilities into the following components
 - **Models:** Store application data and handle JSON conversion.
 - **Views:** Display the user interface and receive user input.
 - **ViewModels:** Manage application state and screen logic using Provider and ChangeNotifier.
-- **Repositories:** Handle data operations between local storage and cloud services.
+- **Repositories:** Provide read, save and delete methods for local records.
 - **Services:** Manage Firebase authentication, Firestore API requests, connectivity and synchronisation.
 - **Database:** Manage SQLite tables and pending synchronisation operations.
 - **Widgets:** Provide reusable interface components.
 
 ## Offline Functionality and Synchronisation
 
-LifeFlow uses SQLite for local data storage and Firebase Cloud Firestore for cloud storage.
+LifeFlow uses Firebase Cloud Firestore as its backend database. SQLite stores a local copy and keeps changes made offline.
 
-The offline system supports Create, Read, Update and Delete (CRUD) operations for:
-
-- Daily Planner
-- Habit Tracker
-- Lifestyle Expense Tracker
-
-### Synchronisation Process
-
-1. The user creates, updates or deletes a record.
-2. The application saves the change in SQLite.
-3. A corresponding operation is added to the pending synchronisation queue.
-4. The application monitors network connectivity.
-5. When internet access is available, pending operations are sent to Firestore.
-6. Successful operations are removed from the queue.
-7. Failed operations remain in the queue for retry.
-
-This approach allows supported features to work without an active internet connection.
+- **Online:** The app sends older queued changes first, then sends the new change to Firestore. After confirmation, it updates the SQLite copy.
+- **Offline:** The app saves the change and its queue entry together. Activities, habits and dated habit completions, entertainment plans, expenses and goals are available locally.
+- **Synchronisation:** The app sends queued changes in order and removes confirmed entries. A temporary failure stays queued for retry. A rejected entry stays on the device without blocking later changes. The sync panel reports rejected changes and lets users retry them. After sending the active queue, the app fetches cloud records and refreshes the SQLite copy.
 
 ## Project Setup
 

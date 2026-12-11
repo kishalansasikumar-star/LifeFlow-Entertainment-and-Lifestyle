@@ -19,7 +19,7 @@ class PlannerViewModel extends ChangeNotifier {
   Timer? _retry;
   Future<void> _operations = Future<void>.value();
 
-  Future<void> _runInOrder(Future<void> Function() action) {
+  Future<T> _runInOrder<T>(Future<T> Function() action) {
     final result = _operations.then((_) => action());
     _operations = result.then<void>(
       (_) {},
@@ -39,7 +39,15 @@ class PlannerViewModel extends ChangeNotifier {
   bool online = false;
   bool syncing = false;
   int pendingCount = 0;
-  String? syncError;
+  String? _syncFailure;
+  int _rejectedCount = 0;
+
+  String? get syncError =>
+      _syncFailure ??
+      (_rejectedCount == 0
+          ? null
+          : 'Firestore rejected $_rejectedCount saved changes. '
+                'Local changes are kept. Use Reconnect and sync to try again.');
   int _idSequence = 0;
 
   List<PlannerRecord> records(RecordType type) => _records[type] ?? [];
@@ -54,7 +62,9 @@ class PlannerViewModel extends ChangeNotifier {
       if (connected) unawaited(sync());
     });
     _retry = Timer.periodic(const Duration(seconds: 35), (_) {
-      if (online && (pendingCount > 0 || syncError != null)) unawaited(sync());
+      if (online && (pendingCount > 0 || _syncFailure != null)) {
+        unawaited(sync());
+      }
     });
     if (online) {
       await sync();
@@ -68,10 +78,13 @@ class PlannerViewModel extends ChangeNotifier {
       _records[type] = await repository.read(type);
     }
     pendingCount = await repository.pendingCount();
+    _rejectedCount = await repository.database.pending.rejectedCount(
+      repository.database.db,
+    );
     notifyListeners();
   }
 
-  Future<void> save(
+  Future<bool> save(
     RecordType type,
     Map<String, dynamic> fields, {
     String? id,
@@ -81,59 +94,63 @@ class PlannerViewModel extends ChangeNotifier {
       type,
       fields,
     );
-    await _change(record, id == null ? 'create' : 'update');
+    return _change(record, id == null ? 'create' : 'update');
   }
 
-  Future<void> delete(PlannerRecord record) => _change(record, 'delete');
+  Future<bool> delete(PlannerRecord record) => _change(record, 'delete');
 
-  Future<void> _change(PlannerRecord record, String operation) =>
-      _runInOrder(() async {
-        var confirmed = false;
-        if (online) {
-          try {
-            await syncService.saveOnline(record, operation);
-            confirmed = true;
-          } catch (error) {
-            if (!SyncService.canDefer(error)) rethrow;
-            syncError =
-                'Could not reach Firestore. Saved changes will be retried.';
-          }
-        }
+  // Returns true when the change was saved locally and still needs to sync.
+  Future<bool> _change(PlannerRecord record, String operation) =>
+      _runInOrder(() => _saveChange(record, operation));
 
-        if (confirmed) {
-          await repository.database.applyConfirmed(record, operation);
-          syncError = null;
-        } else if (operation == 'delete') {
-          await repository.delete(record);
-        } else {
-          await repository.save(record, creating: operation == 'create');
-        }
-        await _reload();
-      });
+  Future<bool> _saveChange(PlannerRecord record, String operation) async {
+    var confirmed = false;
+    if (online) {
+      try {
+        await syncService.saveOnline(record, operation);
+        confirmed = true;
+      } catch (error) {
+        if (!SyncService.canDefer(error)) rethrow;
+        _syncFailure =
+            'Could not reach Firestore. Saved changes will be retried.';
+      }
+    }
 
-  Future<void> sync() {
+    if (confirmed) {
+      await repository.database.applyConfirmed(record, operation);
+      _syncFailure = null;
+    } else if (operation == 'delete') {
+      await repository.delete(record);
+    } else {
+      await repository.save(record, creating: operation == 'create');
+    }
+    await _reload();
+    return !confirmed;
+  }
+
+  Future<void> sync({bool retryRejected = false}) {
     if (syncing || !online) return Future<void>.value();
-    return _runInOrder(_sync);
+    return _runInOrder(() => _sync(retryRejected: retryRejected));
   }
 
-  Future<void> _sync() async {
+  Future<void> _sync({required bool retryRejected}) async {
     if (!online) {
       await _reload();
       return;
     }
     syncing = true;
-    syncError = null;
+    _syncFailure = null;
     notifyListeners();
     try {
-      await syncService.synchronise();
+      await syncService.synchronise(retryRejected: retryRejected);
     } on FirebaseAuthException catch (error) {
-      syncError = 'Firebase sign-in failed: ${error.code}.';
+      _syncFailure = 'Firebase sign-in failed: ${error.code}.';
     } on TimeoutException {
-      syncError = 'Firestore timed out. Saved changes will be retried.';
+      _syncFailure = 'Firestore timed out. Saved changes will be retried.';
     } on SocketException {
-      syncError = 'Cannot reach Firestore. Saved changes will be retried.';
+      _syncFailure = 'Cannot reach Firestore. Saved changes will be retried.';
     } catch (error) {
-      syncError = error.toString();
+      _syncFailure = error.toString();
     } finally {
       syncing = false;
       await _reload();
@@ -143,7 +160,7 @@ class PlannerViewModel extends ChangeNotifier {
   Future<void> reconnect() async {
     online = await connectivity.hasNetwork();
     notifyListeners();
-    await sync();
+    await sync(retryRejected: true);
   }
 
   List<PlannerRecord> agenda(DateTime date) {
@@ -187,19 +204,19 @@ class PlannerViewModel extends ChangeNotifier {
     return (done, scheduled);
   }
 
-  Future<void> toggleHabit(PlannerRecord habit, DateTime date) async {
-    if (!habitScheduled(habit, date)) return;
-    final completion = PlannerRecord(
-      habitCompletionId(habit.id, date),
-      RecordType.completion,
-      {'habitId': habit.id, 'date': dateKey(date)},
-    );
-    if (habitDone(habit, date)) {
-      await delete(completion);
-    } else {
-      await _change(completion, 'create');
-    }
-  }
+  Future<bool> toggleHabit(PlannerRecord habit, DateTime date) =>
+      _runInOrder(() async {
+        if (!habitScheduled(habit, date)) return false;
+        final completion = PlannerRecord(
+          habitCompletionId(habit.id, date),
+          RecordType.completion,
+          {'habitId': habit.id, 'date': dateKey(date)},
+        );
+        return _saveChange(
+          completion,
+          habitDone(habit, date) ? 'delete' : 'create',
+        );
+      });
 
   List<PlannerRecord> expensesForWeek(DateTime date) {
     final start = dateKey(weekStart(date));

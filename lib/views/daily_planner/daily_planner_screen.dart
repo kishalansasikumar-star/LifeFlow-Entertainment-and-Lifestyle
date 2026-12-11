@@ -392,18 +392,7 @@ class _ActivityMonthPickerState extends State<_ActivityMonthPicker> {
                   ),
                 ],
               ),
-              Row(
-                children: [
-                  for (final letter in 'MTWTFSS'.split(''))
-                    Expanded(
-                      child: Text(
-                        letter,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: muted, fontSize: 12),
-                      ),
-                    ),
-                ],
-              ),
+              const CalendarWeekdayHeader(),
               const SizedBox(height: 6),
               for (var row = 0; row < rows; row++)
                 Row(
@@ -461,11 +450,11 @@ class _ActivityCard extends StatelessWidget {
     final model = Provider.of<PlannerViewModel>(context, listen: false);
     final feedback = context.read<FeedbackController>();
     try {
-      await model.save(RecordType.activity, {
+      final pendingSync = await model.save(RecordType.activity, {
         ...activity.toJson(),
         'status': activity.completed ? 'Pending' : 'Completed',
       }, id: activity.id);
-      feedback.show(FeedbackKind.updated, offline: !model.online);
+      feedback.show(FeedbackKind.updated, pendingSync: pendingSync);
     } catch (_) {
       feedback.show(FeedbackKind.error, text: updateFailedMessage);
     }

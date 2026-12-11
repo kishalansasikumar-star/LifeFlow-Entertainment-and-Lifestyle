@@ -30,6 +30,7 @@ class PlannerRecord {
   double number(String key) => (fields[key] as num?)?.toDouble() ?? 0;
   String get title => text('title');
   String get date => text('date');
+  String get scheduleKey => "${date}T${text('start')}";
   bool get completed => text('status') == 'Completed';
 }
 
