@@ -1387,14 +1387,14 @@ class _TestViewModel extends ChangeNotifier implements PlannerViewModel {
     fixtures.removeWhere((record) => record.id == id);
     fixtures.add(PlannerRecord(id ?? 'new', type, fields));
     notifyListeners();
-    return !online;
+    return true;
   }
 
   @override
   Future<bool> delete(PlannerRecord record) async {
     fixtures.remove(record);
     notifyListeners();
-    return !online;
+    return true;
   }
 
   @override

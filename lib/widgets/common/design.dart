@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../utils/app_colors.dart';
+import '../../viewmodels/planner_viewmodel.dart';
 
 class ScreenHeading extends StatelessWidget {
   const ScreenHeading(
@@ -352,6 +353,9 @@ enum FeedbackKind {
 }
 
 class FeedbackController extends ChangeNotifier {
+  FeedbackController(this._isOnline);
+
+  final bool Function() _isOnline;
   Timer? _timer;
   bool _disposed = false;
   FeedbackKind? kind;
@@ -361,8 +365,9 @@ class FeedbackController extends ChangeNotifier {
     if (_disposed) return;
     _timer?.cancel();
     kind = type;
+    final showPending = pendingSync && !_isOnline();
     message =
-        text ?? (pendingSync ? '${type.message} · Sync pending' : type.message);
+        text ?? (showPending ? '${type.message} · Sync pending' : type.message);
     notifyListeners();
     _timer = Timer(const Duration(seconds: 4), () {
       kind = null;
@@ -378,8 +383,13 @@ class FeedbackController extends ChangeNotifier {
   }
 }
 
-Widget feedbackScope(Widget child) =>
-    ChangeNotifierProvider(create: (_) => FeedbackController(), child: child);
+Widget feedbackScope(Widget child) => ChangeNotifierProvider(
+  create: (context) {
+    final model = context.read<PlannerViewModel>();
+    return FeedbackController(() => model.online);
+  },
+  child: child,
+);
 
 class FeedbackSlot extends StatelessWidget {
   const FeedbackSlot({
