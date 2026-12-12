@@ -148,7 +148,10 @@ class _GoalCard extends StatelessWidget {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.white,
-      builder: (_) => feedbackScope(_GoalProgressSheet(goal, model)),
+      builder: (_) => ChangeNotifierProvider.value(
+        value: model,
+        child: feedbackScope(_GoalProgressSheet(goal, model)),
+      ),
     );
     if (pendingSync != null) {
       feedback.show(FeedbackKind.updated, pendingSync: pendingSync);
